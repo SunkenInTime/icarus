@@ -134,11 +134,14 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
     return times;
   }
 
-  /// Collects what went wrong since the last command.
+  /// Collects what went wrong since the last command. An app too stuck to say
+  /// doesn't hold up whoever asked.
   async function refresh() {
     if (live === null || live.crash !== null || app().exited) return;
-    const answer = await call({});
-    if (!("error" in answer)) keep([...answer.earlier, ...answer.errors], "between commands");
+    const told = call({}).then((answer) => {
+      if (live !== null && !("error" in answer)) keep([...answer.earlier, ...answer.errors], "between commands");
+    });
+    await Promise.race([told, sleep(1000)]);
   }
 
   function status() {
