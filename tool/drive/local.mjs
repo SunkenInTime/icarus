@@ -397,6 +397,9 @@ async function serve() {
       if (!fs.existsSync(path.join(repo, folder))) continue;
       for (const entry of fs.readdirSync(path.join(repo, folder), { recursive: true, withFileTypes: true })) {
         const file = path.join(entry.parentPath, entry.name);
+        // Flutter writes these during a load. Marked, it would make them again
+        // at the next one, and so on.
+        if (file.includes("/l10n/generated/")) continue;
         const saved = entry.isFile() && file.endsWith(".dart") ? fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs : undefined;
         // A file system's clock can be a few milliseconds behind.
         if (saved >= from - 10 && saved <= to && fs.realpathSync(file).startsWith(inside)) fs.utimesSync(file, now, now);
