@@ -20,14 +20,19 @@ export function comparedWithMain(repo) {
   return { base: base.stdout.trim(), changed: `${edited.stdout}${added.stdout}`.split("\n").filter(Boolean) };
 }
 
-/// Pairs each of [looks], { name, file, before, of, ages, wasAges, notBefore },
-/// with what it showed on the old code, and writes the pictures, the film and
+/// Pairs each of [looks], { name, file, before, of, ages, wasAges, notBefore,
+/// exploring }, with what it showed on the old code, and writes the pictures, the film and
 /// the Markdown to [out].
 export function present({ out, looks, filmed, verdict }) {
   const [pairs, same, without] = [[], [], []];
   for (const look of looks) {
     if (look.before === undefined || !fs.existsSync(look.before)) {
       without.push({ ...look, why: look.notBefore ?? "its before picture is gone" });
+      continue;
+    }
+    const [was, is] = [sizeOf(look.before), sizeOf(look.file)].map((size) => size.join("x"));
+    if (was !== is) {
+      without.push({ ...look, why: `the window was ${was} then and ${is} now` });
       continue;
     }
     const { change, ages } = compare(look);
@@ -40,7 +45,7 @@ export function present({ out, looks, filmed, verdict }) {
     pairs.push({ name: look.name, file });
   }
   // A look again after the edit has its before in the first of that name.
-  const alone = without.filter(({ name }) => ![...pairs, ...same].some((one) => one.name === name));
+  const alone = without.filter(({ name, exploring }) => !exploring || ![...pairs, ...same].some((one) => one.name === name));
   let film = null;
   if (filmed && !filmed.problem) {
     film = path.join(out, "replay.gif");
@@ -55,15 +60,17 @@ export function present({ out, looks, filmed, verdict }) {
 /// picture was taken, so only that being different is no change.
 function compare({ before, file, ages, wasAges }) {
   const [width, height] = sizeOf(file);
-  if (`${sizeOf(before)}` !== `${[width, height]}`) return { change: { x: 0, y: 0, width, height }, ages: false };
   const measure = (hidden) => {
     const cover = hidden.flatMap(([x, y, w, h]) => ["-draw", `rectangle ${x},${y} ${x + w},${y + h}`]);
     const picture = (one) => ["(", one, "-fill", "black", ...cover, ")"];
-    const measured = run("convert", [...picture(before), ...picture(file), "-compose", "difference", "-composite", "-colorspace", "gray", "-threshold", "2%", "-format", "%[fx:mean] %@", "info:"]);
-    const [, mean, w, h, x, y] = /^(\S+) (\d+)x(\d+)\+(-?\d+)\+(-?\d+)/.exec(measured) ?? [];
-    return Number(mean) > 0 ? [x, y, w, h].map(Number) : null;
+    // Any difference counts, in any color. The border is for %@, which takes
+    // the corners for what is around the change.
+    const measured = run("convert", [...picture(before), ...picture(file), "-alpha", "off", "-compose", "difference", "-composite", "-separate", "-evaluate-sequence", "max", "-threshold", "0", "-compose", "over", "-bordercolor", "black", "-border", "1", "-format", "%[fx:maxima] %@", "info:"]);
+    const [, most, w, h, x, y] = /^(\S+) (\d+)x(\d+)\+(\d+)\+(\d+)$/.exec(measured) ?? [];
+    if (most === undefined) throw new Error(`the pictures couldn't be compared: ${measured}`);
+    return Number(most) > 0 ? [x - 1, y - 1, Number(w), Number(h)] : null;
   };
-  const found = measure([...(ages ?? []), ...(wasAges ?? [])]);
+  const found = measure(aged(wasAges ?? [], ages ?? []));
   if (found === null) return { change: null, ages: measure([]) !== null };
   const [x, y, w, h] = found;
   // Enough around it to see where in the app it is.
@@ -76,6 +83,15 @@ function compare({ before, file, ages, wasAges }) {
   const [top, high] = cut(y, h, height, 260);
   return { change: wide * high > width * height * 0.6 ? { x: 0, y: 0, width, height } : { x: left, y: top, width: wide, height: high }, ages: false };
 }
+
+/// The places in both pictures where only the age itself is another: the words
+/// differ, and not where they are or how they look.
+const aged = (before, now) =>
+  before.flatMap((was) => {
+    const [x, y, w, h, words, style] = was;
+    const is = now.find((one) => one[1] === y && one[3] === h && one[5] === style && (one[0] === x || one[0] + one[2] === x + w));
+    return is && is[4] !== words ? [was, is] : [];
+  });
 
 const sizeOf = (file) => run("identify", ["-format", "%w %h", file]).split(" ").map(Number);
 

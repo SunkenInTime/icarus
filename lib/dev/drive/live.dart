@@ -43,17 +43,32 @@ Future<Map<String, Object?>> _followPointer(bool on) async {
   };
 }
 
-/// Where the words are that say how long ago something was: they change by
-/// themselves.
-List<List<int>> _agesOnScreen() {
+/// Where the words are that say how long ago something was, what they say and
+/// how they look: they change by themselves. Leaves out what is covered, except
+/// by what dims the screen behind a dialog.
+List<List<Object>> _agesOnScreen() {
   final age = RegExp(r'^(Just now|\d+ ?\w+ ago)$');
-  final found = <List<int>>[];
+  final texts = <(RenderBox, List<Object>)>[];
+  final dims = <RenderObject>[];
   void visit(Element element) {
+    if (element.widget is ModalBarrier) {
+      if (element.findRenderObject() case final dim?) dims.add(dim);
+    }
     if (element.widget case final RichText words
         when age.hasMatch(words.text.toPlainText().trim())) {
       if (_boxOf(element) case final box?) {
         final Rect(:left, :top, :width, :height) = _rectOf(box).inflate(2);
-        found.add([left.floor(), top.floor(), width.ceil(), height.ceil()]);
+        texts.add((
+          box,
+          [
+            left.floor(),
+            top.floor(),
+            width.ceil(),
+            height.ceil(),
+            words.text.toPlainText(),
+            '${words.text.style}',
+          ],
+        ));
       }
       return;
     }
@@ -61,7 +76,23 @@ List<List<int>> _agesOnScreen() {
   }
 
   WidgetsBinding.instance.rootElement?.visitChildElements(visit);
-  return found;
+  bool clear(RenderBox box, Offset at) {
+    final first = hitAt(at).firstOrNull;
+    return first != null &&
+        (isWithin(first, box) ||
+            isWithin(box, first) ||
+            dims.any((dim) => isWithin(first, dim)));
+  }
+
+  return [
+    for (final (box, age) in texts)
+      if ([
+        _rectOf(box).center,
+        _rectOf(box).deflate(1).topLeft,
+        _rectOf(box).deflate(1).bottomRight,
+      ].every((at) => clear(box, at)))
+        age,
+  ];
 }
 
 /// The log lines already told to the launcher.

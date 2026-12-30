@@ -21,7 +21,7 @@ List<TreeMatch> matchesInTree(bool Function(Widget) test) {
   return found;
 }
 
-List<RenderObject> _hitAt(Offset at) {
+List<RenderObject> hitAt(Offset at) {
   final result = HitTestResult();
   WidgetsBinding.instance.hitTestInView(
     result,
@@ -97,7 +97,7 @@ enum _Press { taken, onItsWrapper, refused }
 
 _Press _pressOn(RenderObject match, Offset at) {
   if (!insideTheWindow(at)) return _Press.refused;
-  final path = _hitAt(at);
+  final path = hitAt(at);
   final takesTaps = _takesTapsBelow(_rootOverlay());
   final own = _handlerFrom(match, takesTaps);
   if (own == null) {
@@ -146,7 +146,7 @@ bool _winsTaps(RenderObject node) {
 /// such as one over the map that only watches the pointer.
 bool takesTheTapBelow(RenderObject match, Offset at) {
   if (!insideTheWindow(at)) return false;
-  for (final node in _hitAt(at).where(_takesTapsBelow(_rootOverlay()))) {
+  for (final node in hitAt(at).where(_takesTapsBelow(_rootOverlay()))) {
     if (isWithin(node, match)) return true;
     if (_winsTaps(node)) return false;
   }
@@ -156,7 +156,7 @@ bool takesTheTapBelow(RenderObject match, Offset at) {
 /// Whether [match] is what shows at [at], even if it takes no press there.
 bool isOnTop(RenderObject match, Offset at) =>
     _pressOn(match, at) != _Press.refused ||
-    insideTheWindow(at) && _hitAt(at).any((node) => isWithin(node, match));
+    insideTheWindow(at) && hitAt(at).any((node) => isWithin(node, match));
 
 String _named(RenderObject target) {
   Element? made;
@@ -208,7 +208,7 @@ String whyNotTapped(Offset at) {
   if (!insideTheWindow(at)) {
     return 'off screen, at (${at.dx.round()}, ${at.dy.round()})';
   }
-  final path = _hitAt(at);
+  final path = hitAt(at);
   final handler = path.where(_takesTapsBelow(_rootOverlay())).firstOrNull;
   if (handler != null) return 'the tap goes to ${_named(handler)}';
   final first = path.firstOrNull;

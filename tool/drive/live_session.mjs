@@ -131,6 +131,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     let deployed;
     try {
       deployed = deploy();
+      // It stays on the server, also when the app then can't load the rest.
+      if (deployed) differs(["convex/"]);
     } catch (error) {
       return { refused: `convex/ doesn't deploy, and nothing was reloaded:\n${String(error.message).slice(-1500)}`, next: "fix it, then reload again" };
     }
@@ -157,9 +159,10 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       let added = [];
       if (result === 0) {
         keys = stableKeys(text);
+        differs(changed(live.loaded, loaded));
         live.loaded = loaded;
         live.loadedBy = "reload";
-        if (edited.length > 0) live.old = { ...live.old, changed: [...new Set([...(live.old.changed ?? []), ...edited])] };
+        live.old = stillAs(loaded, live.old);
         // What an edit made stays, also when the edit is taken back.
         const known = live.doubts;
         const same = (a) => (b) => a.file === b.file && a.why === b.why && a.name === b.name;
@@ -220,7 +223,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       return unusable();
     }
     keys = stableKeys(atRestart);
-    Object.assign(live, { old: stillAs(loaded, old), loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined, recording: null, taken: null, from: "restart" });
+    Object.assign(live, { old: stillAs(loaded, old), loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined, recording: null, taken: null, astray: null, from: "restart" });
     const opened = await open(size);
     if (opened !== null) {
       live.broken = `The last restart failed. ${opened.problem}`;
@@ -342,7 +345,14 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       if (result.unsure) record({ unknown: said, why: result.failed });
       else if (result.failed !== null) record({ note: `failed, and isn't repeated: ${said}` });
       else if (result.skipped) record({ note: `skipped, and isn't repeated: ${said}` });
-      else record(shot === null ? noted : { ...noted, ...asBefore(shot, result.ages) });
+      else if (shot === null) record(noted);
+      else {
+        const as = asBefore(shot, result.ages);
+        record({ ...noted, ...as });
+        if (as.notBefore && !as.exploring) result.notes = [...result.notes, `no before picture: ${as.notBefore}. For one, tool/drive/app up --fresh and take the steps again`];
+      }
+      // A wait changes nothing itself.
+      if (result.failed !== null && !/^wait/.test(Object.keys(asked)[0]) && result.changed?.nothing === false) live.astray = said;
       if (!result.unsure && app().exited) ended();
       results.push({ said, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
       if (result.failed !== null || result.errors.some(breaks)) break;
@@ -355,16 +365,24 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   /// [old], how the files compared with main when a load began, unless one
   /// changed since: then it isn't known which of the two was loaded.
   function stillAs(loaded, old) {
-    const during = changed(loaded, sources());
+    // The app itself can be of an earlier build than the files.
+    const during = [...changed(loaded, sources()), ...changed(app().builtFrom, builtFrom())];
     return during.length === 0 ? old : { ...old, changed: [...(old.changed ?? []), ...during] };
   }
 
-  /// What makes a look a before picture: the app ran main's own code. Edits
-  /// it hasn't loaded don't matter.
+  /// Notes that what runs isn't main's code because of [files].
+  function differs(files) {
+    if (files.length > 0) live.old = { ...live.old, changed: [...new Set([...(live.old.changed ?? []), ...files])] };
+  }
+
+  /// What makes a look a before picture: the app ran main's own code, and a
+  /// replay gets to the same place. Edits it hasn't loaded don't matter.
   function asBefore(shot, ages) {
     const { base, changed: edits, problem } = live.old;
     if (problem) return { notBefore: problem };
-    if (edits.length > 0) return { notBefore: `the app already ran code that differs from main when it was taken, in ${edits[0]}${edits.length > 1 ? ` and ${edits.length - 1} more` : ""}` };
+    if (edits.length > 0) return { notBefore: `the app already ran code that differs from main when it was taken, in ${edits[0]}${edits.length > 1 ? ` and ${edits.length - 1} more` : ""}`, exploring: true };
+    if (live.from !== "seed") return { notBefore: "the recording didn't begin with a new library, so what was done before it may show" };
+    if (live.astray) return { notBefore: `a step before it failed after it had changed something, and isn't repeated: ${live.astray}` };
     return { before: shot, of: base, ages };
   }
 
@@ -424,7 +442,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     for (const entry of steps) {
       if ("unknown" in entry) {
         if (entry.why) wrong.push(`step ${played + 1} can't be repeated, because it isn't known how it went: ${entry.unknown} (${entry.why})`);
-        else wrong.push(`${entry.unknown} after step ${played} while this was recorded`);
+        else wrong.push(`${entry.unknown} after step ${played} while this was recorded: fix that first, then take the steps again for a new recording`);
         break;
       }
       const result = await repeat(entry);
@@ -474,8 +492,11 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const shot = "look" in entry ? shotPath(entry.look) : null;
     const result = await step(shot === null ? entry : { shot }, wordsFor(entry), { ...blind, patience: 10, still: !waits, settle: false, compare: !waits, ages: shot !== null });
     if (shot !== null && result.failed === null) {
-      const { before, of, ages: wasAges, notBefore = "the recording doesn't say what code it was taken of" } = entry;
-      live.shotsTaken.push({ name: entry.look || path.basename(shot).replace(/(\.OLD-CODE|\.DOUBTFUL)?\.png$/, ""), file: shot, before, of, ages: result.ages, wasAges, notBefore });
+      const { of, ages: wasAges, exploring } = entry;
+      const moved = of !== undefined && of !== live.old.base;
+      const before = moved ? undefined : entry.before;
+      const notBefore = moved ? `it is of ${of.slice(0, 9)}, and this branch has a newer main in it now` : (entry.notBefore ?? "the recording doesn't say what code it was taken of");
+      live.shotsTaken.push({ exploring, name: entry.look || path.basename(shot).replace(/(\.OLD-CODE|\.DOUBTFUL)?\.png$/, ""), file: shot, before, of, ages: result.ages, wasAges, notBefore });
     }
     return result;
   }
