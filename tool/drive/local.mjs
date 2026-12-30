@@ -308,7 +308,7 @@ async function serve() {
     const instance = { output: "", exited: false };
     // Before the app has a screen, the screen ending is the app ending.
     const screenEnded = (why) => {
-      if (instance.process !== undefined) return;
+      if (instance.process !== undefined || instance.exited) return;
       instance.output += `Xvfb did not start (${why}). Install it with: sudo apt-get install -y xvfb`;
       instance.exited = true;
     };
@@ -495,7 +495,7 @@ async function serve() {
             ? "Your edit doesn't compile:"
             : restarted.message === partly
               ? "Flutter couldn't load all of your edits:"
-            : `Flutter couldn't restart the app: ${restarted.message.split("\n")[0]}`;
+              : `Flutter couldn't restart the app: ${restarted.message.split("\n")[0]}`;
       } else if (app.exited) problem = "The app stopped:";
       else if (!cold && Date.now() - loading > 180_000) problem = "The app isn't answering; down, then start again:";
       await sleep(10);
