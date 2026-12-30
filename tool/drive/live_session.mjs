@@ -149,7 +149,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   function startCode(dart) {
     const hash = createHash("sha256");
     const read = (name) => dart.get(name) ?? fs.readFileSync(path.join(repo, name), "utf8");
-    for (const name of [...sources().keys()].filter((name) => /^(lib|convex)\//.test(name) || startFiles.test(name)).sort()) {
+    for (const name of [...sources().keys()].filter((name) => /^(lib|convex)\/.*\.(dart|ts)$/.test(name) || startFiles.test(name)).sort()) {
       const text = read(name);
       if (startFiles.test(name) || readsSignIn(name, text)) hash.update(name).update(text);
     }
