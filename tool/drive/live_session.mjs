@@ -69,7 +69,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     // With the app gone too, starting over is the only way on.
     if (live?.broken && !app().exited) return unusable();
     if (live !== null && live.crash === null && !app().exited) {
-      if (account !== undefined && account !== live.account && live.taken === null) return begin({ account, size: size ?? live.size });
+      if (account !== undefined && account !== live.account && live.taken === null && ["seed", "used"].includes(live.from)) return begin({ account, size: size ?? live.size });
       if (account !== undefined && account !== live.account) {
         return { problem: `The session here is signed in as ${live.account}, and has steps you took.`, next: `tool/drive/app up --fresh, which ends it, then up --as ${account}` };
       }
@@ -94,7 +94,9 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   }
 
   function backToMain() {
-    if (live === null || live.taken !== null || live.crash || live.broken || live.stuck || app().exited) return false;
+    // Nothing recorded doesn't mean nothing done: record and a restart empty
+    // the recording, and another account was asked for.
+    if (live === null || live.taken !== null || live.from !== "seed" || live.crash || live.broken || live.stuck || app().exited) return false;
     if (!live.old.changed?.length || changed(app().builtFrom, builtFrom()).length > 0) return false;
     return comparedWithMain(repo).changed?.length === 0;
   }
