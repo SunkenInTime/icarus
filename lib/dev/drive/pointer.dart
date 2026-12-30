@@ -152,6 +152,7 @@ Future<Offset> _goTo(String name, _Route route,
     if (_matching(name, before) case [final control]
         when tries == 0 &&
             control.element.mounted &&
+            control.box.attached &&
             (control.at - at).distance < 4 &&
             !_underTooltip(at, before) &&
             _pressAt(control)) {
@@ -179,9 +180,9 @@ String _crossed(List<Offset> way, _Screen before, String name) {
     for (final control in before.controls) {
       if (control.name == name ||
           control.row ||
-          !control.rect.contains(at) ||
+          !control.wasAt.contains(at) ||
           // What the mouse was in all along isn't what it crossed.
-          control.rect.contains(way.first)) {
+          control.wasAt.contains(way.first)) {
         continue;
       }
       return '. The mouse last crossed ${control.name}, at '

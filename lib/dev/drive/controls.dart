@@ -23,6 +23,9 @@ final class _Control {
   var sight = _Sight.away;
 
   Rect get rect => _rectOf(box);
+
+  /// Where it was when the screen was read. It can be gone since.
+  late Rect wasAt;
   Offset get at => rect.center;
 
   /// For one that shows only a picture, the value it stands for.
@@ -488,6 +491,7 @@ _Screen _readScreen() {
     }
     if (control.onMap && control.label == null && control.key == null) continue;
     control.sight = drawn.sightOf(control.box);
+    control.wasAt = control.rect;
     final press = _pressAt(control) || _underTooltip(control.at, screen);
     (press ? screen.controls : screen.covered).add(control);
   }
