@@ -56,7 +56,8 @@ replay  Plays the recording from a fresh start, with the checks a script ends
         A step that fails or is skipped is never CLEAN.
         A look taken on main's code before you edited is put next to the same
         look now, and evidence.md holds the pairs for the pull request. It says
-        NO BEFORE, and why, when the earlier picture isn't of main's code.
+        NO BEFORE, and why, when the earlier picture isn't of main's code, or
+        of another state: the recording must begin with up or up --fresh.
         --film adds a film of the steps, about a second slower. Nothing is
         uploaded.
 status  How the session is, even while a command runs. --all: every session

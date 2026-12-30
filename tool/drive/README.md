@@ -40,7 +40,8 @@ It does every step again on your new code, from a fresh start, and then checks
 what a script checks. So its pictures are the after pictures, and CLEAN is the
 proof. Each look that changed is put next to its before picture, cropped to the
 change: open these and look at them. `evidence.md` has them ready for the PR.
-Nothing is uploaded: upload the pictures yourself and put in their links.
+Nothing is uploaded, because that publishes them: `evidence.md` has their paths
+on this machine.
 `replay --film` also makes a short film of the steps, for a change that moves. When the change touches a strategy,
 open it in one of the steps: the line then ends
 `equal to the server's copy: 'Full board'`. Finish with `tool/drive/app down`.
@@ -52,7 +53,8 @@ the open app. The screen stays as it is, and a look takes a second:
     tool/drive/app do look try
 
 Replay repeats those steps too. When you have wandered, go back to the library,
-`record`, and do only the steps you want proven.
+`record`, and do only the steps you want proven. Before pictures need a new
+library as well, so for those start over with `up --fresh`, before you edit.
 
 ### Commands
 
