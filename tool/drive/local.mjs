@@ -509,13 +509,12 @@ async function serve() {
       response.writeHead(code, { "content-type": "application/json" });
       response.end(value === undefined ? "" : JSON.stringify(value));
     };
-    let gone = false;
-    response.once("close", () => (gone = !response.writableFinished));
     /// Replies to someone who shows the errors in [value]. They don't count
     /// as shown when that command was killed before it got the answer.
     const replyShown = (value) => {
+      const { count, length } = value.errors ?? value.live?.errors ?? { count: 0 };
+      response.once("finish", () => live.shown(count ?? length));
       reply(200, value);
-      if (!gone) live.shown(value.errors ?? value.live?.errors);
     };
     try {
       if (url.pathname.startsWith("/control/")) {
