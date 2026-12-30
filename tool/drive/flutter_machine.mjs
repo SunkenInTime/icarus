@@ -14,7 +14,8 @@ export function followFlutter(child, { onText, onStarted, onStop }) {
   let appId = null;
   let lastId = 0;
   let complaints = [];
-  const flutter = { started: false, restart, extension };
+  let listening = false;
+  const flutter = { started: false, restart, extension, loadedPartly };
 
   function message(line) {
     if (!line.startsWith("[{") || !line.endsWith("}]")) return null;
@@ -53,7 +54,7 @@ export function followFlutter(child, { onText, onStarted, onStop }) {
     stream.on("data", (chunk) => {
       const lines = (rest + chunk).split("\n");
       rest = lines.pop();
-      if (stream === child.stderr) complaints.push(...lines);
+      if (stream === child.stderr && listening) complaints.push(...lines);
       lines.forEach(take);
     });
     stream.on("end", () => rest !== "" && take(rest));
@@ -78,13 +79,24 @@ export function followFlutter(child, { onText, onStarted, onStop }) {
   /// Answers { code, message }; code 0 is success. Flutter calls it a success
   /// too when it couldn't make the translations and kept the old ones. It says
   /// so only on its error stream, where a load that went well prints nothing.
+  /// The two streams don't arrive in order: what comes too late for the answer
+  /// is still in [loadedPartly].
   async function restart({ full = true } = {}) {
     complaints = [];
+    listening = true;
     const { result, error } = await ask("app.restart", { fullRestart: full, reason: "manual" });
-    // The two streams don't arrive in order.
     await new Promise((resolve) => setTimeout(resolve, 20));
-    if (result?.code === 0 && complaints.some((line) => /error|exception/i.test(line))) return { code: 1, message: partly };
+    // What comes much later isn't about this load.
+    const mine = complaints;
+    setTimeout(() => complaints === mine && (listening = false), 2000);
+    if (result?.code === 0 && loadedPartly()) return { code: 1, message: partly };
     return result ?? { code: 1, message: String(error) };
+  }
+
+  /// Whether the last load left something out. A warning alone doesn't say so.
+  function loadedPartly() {
+    const said = complaints.join("\n");
+    return /error|exception/i.test(said) || (said.trim() !== "" && !/warning|deprecated/i.test(said));
   }
 
   /// Calls [methodName] in the app.

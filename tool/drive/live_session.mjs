@@ -79,6 +79,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   function startCode() {
     const hash = createHash("sha256");
     for (const name of [...sources().keys()].filter((name) => startFiles.test(name)).sort()) hash.update(name).update(fs.readFileSync(path.join(repo, name)));
+    // What only a new build picks up can change between two builds of a session.
+    for (const [name, content] of [...builtFrom()].filter(([name]) => startFiles.test(name))) hash.update(name).update(String(content));
     return hash.digest("hex");
   }
 
@@ -213,7 +215,9 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
         return { refused: `it doesn't compile; the app still runs the previous code\n${words()}`, next: "fix it, then reload again" };
       }
       if (result !== 0 && message === partly) {
+        // Which part isn't known, so it can all have left something behind.
         differs(changed(live.loaded, loaded));
+        doubtsAfter(text, loaded);
         return { refused: `Flutter couldn't load all of your edits; the app runs a part of them\n${words()}`, next: "fix it, then reload again" };
       }
       if (result !== 0 && !restart) {
@@ -226,13 +230,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
         live.loaded = loaded;
         live.loadedBy = "reload";
         live.old = stillAs(loaded, live.old);
-        // What an edit made stays, also when the edit is taken back.
-        const known = live.doubts;
-        const same = (a) => (b) => a.file === b.file && a.why === b.why && a.name === b.name;
-        const found = [...reloadDoubts(live.atRestart, text, scratch), ...reloadDoubts(live.lastLoaded, text, scratch), ...assetDoubts(loaded), ...known];
-        live.doubts = found.filter((doubt, i) => found.findIndex(same(doubt)) === i);
-        added = live.doubts.filter((doubt) => !known.some(same(doubt)));
-        live.lastLoaded = text;
+        added = doubtsAfter(text, loaded);
       }
       if (!restart) {
         const { failed, busy } = await step(null, "reload", { keys });
@@ -243,6 +241,17 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       }
     }
     return { edited, deployed, ...(await startAgain(before)) };
+  }
+
+  /// Adds what a reload of [text] may not have changed. What an edit made stays,
+  /// also when the edit is taken back. Answers what is new.
+  function doubtsAfter(text, loaded) {
+    const known = live.doubts;
+    const same = (a) => (b) => a.file === b.file && a.why === b.why && a.name === b.name;
+    const found = [...reloadDoubts(live.atRestart, text, scratch), ...reloadDoubts(live.lastLoaded, text, scratch), ...assetDoubts(loaded), ...known];
+    live.doubts = found.filter((doubt, i) => found.findIndex(same(doubt)) === i);
+    live.lastLoaded = text;
+    return live.doubts.filter((doubt) => !known.some(same(doubt)));
   }
 
   /// The session after a reload, with what went wrong because of it apart from
@@ -532,6 +541,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     keep([...answer.earlier, ...answer.errors], "the closing checks");
     lap("checks");
     const { compared, unjudged } = answer.ended;
+    if (app().flutter.loadedPartly()) wrong.push(`Flutter couldn't load all of your edits:\n${words()}`);
     if (code().state !== "current") wrong.push(`files changed while it played: ${code().edited.slice(0, 3).join(", ")}`);
     if (!answer.ended.clean && !live.errors.some(breaks)) wrong.push("the closing checks found a problem; the log has it");
     const errors = live.errors.filter(breaks);
