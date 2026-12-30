@@ -11,6 +11,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /// steps, and what went wrong in it since it opened.
 export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
   let live = null;
+  let keys = null;
 
   /// Opens the session signed in, or answers how the open one is.
   async function up({ account, size }) {
@@ -27,6 +28,7 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
     const run = newRun("-live");
     live = null;
     const loaded = sources();
+    keys = stableKeys();
     const { problem, native } = await load(
       { ...settingsFor({ ...run, account: account ?? "player" }), ICARUS_DRIVE_LIVE: "1" },
       { keep: false },
@@ -61,7 +63,7 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
   }
 
   async function call(request) {
-    const answer = await app().flutter.extension("ext.icarus.drive", { request: JSON.stringify(request) });
+    const answer = await app().flutter.extension("ext.icarus.drive", { request: JSON.stringify({ keys, ...request }) });
     return "error" in answer ? answer : answer.result;
   }
 
@@ -74,9 +76,8 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
     });
   }
 
-  async function step(asked) {
-    const said = JSON.stringify(asked);
-    const answer = await call({ step: asked });
+  async function step(asked, said = JSON.stringify(asked)) {
+    const answer = await call({ step: asked, inspect: "all" });
     if ("error" in answer) {
       for (let waited = 0; waited < 3000 && !app().exited; waited += 50) await sleep(50);
       if (!app().exited) return { failed: `the app didn't answer: ${answer.error}`, errors: [], busy: null };
@@ -84,7 +85,20 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
       return { failed: "the app stopped", errors: [], busy: null };
     }
     keep(answer.earlier, "between commands");
-    return { failed: answer.failed, refused: answer.refused, errors: keep(answer.errors, said), busy: answer.busy };
+    const before = live.screen;
+    live.screen = answer.inspect;
+    return { failed: answer.failed, refused: answer.refused, errors: keep(answer.errors, said), busy: answer.busy, changed: changes(before, answer.inspect) };
+  }
+
+  /// What is on screen, by the frozen contract: version 1.
+  async function inspect({ texts }) {
+    if (live === null) return { problem: "No live session is up in this checkout.", next: "tool/drive/app up" };
+    if (live.crash !== null || app().exited) return { crash: live.crash ?? { during: "nothing", words: words() } };
+    const answer = await call({ inspect: texts ? "text" : "all" });
+    if ("error" in answer) return { problem: `The app didn't answer: ${answer.error}`, next: "tool/drive/app status" };
+    keep(answer.earlier, "between commands");
+    const { v, ...screen } = answer.inspect;
+    return { v, code: { state: code().state, loadedBy: "restart", doubts: [] }, ...screen, errors: live.errors };
   }
 
   /// Takes [steps] in order. Stops at the first that fails or breaks
@@ -94,12 +108,12 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
     if (live.crash === null && app().exited) live.crash = { during: "nothing; it stopped between commands", words: words() };
     if (live.crash !== null) return { crash: live.crash, next: "tool/drive/app up" };
     const results = [];
-    for (const asked of steps) {
+    for (const { step: asked, said } of steps) {
       const begun = Date.now();
       const shot = "look" in asked ? shotPath(asked.look) : null;
-      const result = await step(shot === null ? asked : { shot });
+      const result = await step(shot === null ? asked : { shot }, said);
       // A refused step may hold a password.
-      results.push({ asked: result.refused ? Object.keys(asked)[0] : asked, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
+      results.push({ said: result.refused ? Object.keys(asked)[0] : said, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
       if (result.failed !== null || result.errors.some(breaks)) break;
     }
     return { results, untried: steps.length - results.length, ...status() };
@@ -151,5 +165,44 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
     return { account, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3) }, stopped, crash, out, log };
   }
 
-  return { up, take, refresh, status };
+  /// The widget keys that are the same in every clean run: written out in
+  /// full, or with nothing but an enum's name or index in them.
+  function stableKeys() {
+    const fixed = new Set();
+    const patterns = new Set();
+    for (const name of dartFiles()) {
+      const text = fs.readFileSync(path.join(repo, name), "utf8");
+      for (const [, before, key] of text.matchAll(/(\w*)\b(?:ValueKey(?:<String>)?|(?<!\w)Key)\(\s*(?:'((?:[^'\\$]|\$\{[^}]*\}|\$\w+)*)'|"[^"]*")\s*,?\s*\)/g)) {
+        if (key === undefined || before) continue;
+        const parts = [...key.matchAll(/\$\{([^}]*)\}|\$(\w+)/g)].map((part) => part[1] ?? part[2]);
+        if (parts.length === 0) fixed.add(key);
+        else if (parts.every((part) => /\.(name|index)$/.test(part))) {
+          patterns.add(key.split(/\$\{[^}]*\}|\$\w+/).map((text) => text.replace(/[^\w]/g, "\\$&")).join("\\w+"));
+        }
+      }
+    }
+    return { fixed: [...fixed], patterns: [...patterns] };
+  }
+
+  const dartFiles = () => [...sources().keys()].filter((name) => name.startsWith("lib/") && name.endsWith(".dart") && !name.startsWith("lib/dev/"));
+
+  return { up, take, inspect, refresh, status };
+}
+
+/// What a player would notice between two looks at the screen.
+function changes(before, now) {
+  if (before === undefined) return null;
+  const names = ({ controls }) => controls.map(({ name }) => name);
+  const only = (some, others) => some.filter((name) => !others.includes(name));
+  const place = ({ screen }) => [screen.route, screen.strategy?.name, screen.strategy?.page].filter(Boolean).join(" › ");
+  const changed = {
+    screen: place(before) === place(now) ? null : place(now),
+    came: only(names(now), names(before)),
+    went: only(names(before), names(now)),
+    messages: only(now.messages, before.messages),
+    selection: `${before.selection}` === `${now.selection}` ? null : now.selection,
+    tool: before.tool === now.tool ? null : now.tool,
+    sync: before.sync.status === now.sync.status ? null : now.sync.status,
+  };
+  return changed;
 }

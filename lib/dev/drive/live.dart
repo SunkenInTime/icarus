@@ -21,6 +21,11 @@ var _told = 0;
 /// what went wrong in the app since the last answer.
 @visibleForTesting
 Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
+  if (request['keys']
+      case {'fixed': final List fixed, 'patterns': final List patterns}) {
+    _stableKeys =
+        _StableKeys({...fixed.cast<String>()}, patterns.cast<String>());
+  }
   final earlier = _untold();
   String? failed;
   var refused = false;
@@ -40,6 +45,8 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     'earlier': earlier,
     'errors': _untold(),
     'busy': _notStill(),
+    if (request['inspect'] case final asked?)
+      'inspect': _inspect(texts: asked == 'text'),
   };
 }
 
@@ -59,6 +66,7 @@ String? _refusal(Map<String, dynamic> step) {
 bool _types(Object? value) => switch (value) {
       Map() => value.containsKey('typeText') ||
           value.containsKey('typeInFocused') ||
+          value.containsKey('type') ||
           value.values.any(_types),
       List() => value.any(_types),
       _ => false,

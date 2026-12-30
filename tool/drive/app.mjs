@@ -8,16 +8,25 @@ Keeps Icarus open and signed in, against a throwaway server on this machine
 (Linux only), and takes one step at a time.
 
   tool/drive/app up [--as NAME] [--size WxH]
+  tool/drive/app inspect [SCOPE] [--text] [--json]
   tool/drive/app do STEP [then STEP ...]
   tool/drive/app look [LABEL]
   tool/drive/app status [--all]
   tool/drive/app down
 
 up      Opens the session, or says how the open one is. One per checkout.
+inspect What is on screen, by the names do takes, already quoted. SCOPE shows
+        only what is in menu, submenu, dialog or a row.
 do      Takes steps in order and stops at the first that fails or breaks
-        something. A STEP is a driver step in JSON, or look [LABEL]:
-          do '{"tapText":"Full board"}' then '{"waitEditor":"Full board"}' then look board
-        The steps are the keys of the tables in lib/dev/drive/steps/.
+        something, and prints what changed. A STEP is one of:
+          tap NAME | rtap NAME | dtap NAME | hover NAME
+          drag NAME to NAME | drag NAME by X,Y | scroll NAME DY
+          type TEXT | key COMBO (ctrl+z, escape)
+          wait shows NAME | wait gone NAME | wait still | wait synced
+          wait editor | look [LABEL]
+          a driver step in JSON, from the tables in lib/dev/drive/steps/
+        wait takes --for SECONDS, 10 without it. A toast is gone after 3
+        seconds: wait for it in the same call as what caused it.
 look    Takes a shot and prints its path. Its name says OLD-CODE when you
         have edited files the app hasn't loaded.
 status  How the session is, even while a command runs. --all: every session
@@ -40,7 +49,7 @@ class Refused extends Error {
 }
 
 export async function main([command = "--help", ...args]) {
-  const commands = { up, do: act, look: (words) => act(["look", ...words]), status, down: close };
+  const commands = { up, inspect, do: act, look: (words) => act(["look", ...words]), status, down: close };
   try {
     if (command === "--help" || command === "-h") say(usage);
     else if (commands[command] === undefined) throw new Refused(unknown, `no command called ${command}`, "tool/drive/app --help");
@@ -87,36 +96,125 @@ async function room() {
   );
 }
 
+/// [name] as a shell takes it.
+const quoted = (name) => (/^[\w@%+=:,./-]+$/.test(name) ? name : `'${name.replaceAll("'", `'\\''`)}'`);
+
+const held = { ctrl: "controlLeft", shift: "shiftLeft", alt: "altLeft" };
+const keyNames = { left: "arrowLeft", right: "arrowRight", esc: "escape" };
+
+function keyStep(combo) {
+  const names = combo.split("+").map((key) => {
+    const low = key.toLowerCase();
+    if (/^[a-z]$/.test(low)) return `key${low.toUpperCase()}`;
+    if (/^\d$/.test(low)) return `digit${low}`;
+    return held[low] ?? keyNames[low] ?? key;
+  });
+  return names.length === 1 ? { key: names[0] } : { keyCombo: names };
+}
+
+/// Turns the words of one step into a driver step, or null.
+function stepOf([verb, ...words]) {
+  let seconds = 10;
+  const limit = words.indexOf("--for");
+  if (verb === "wait" && limit >= 0) [, seconds] = words.splice(limit, 2).map(Number);
+  const [first, second, third] = words;
+  const one = words.length === 1;
+  const point = /^(-?[\d.]+),(-?[\d.]+)$/.exec(third ?? "");
+  if (verb?.startsWith("{") && words.length === 0) return JSON.parse(verb);
+  if (verb === "look" && words.length < 2 && /^[\w-]*$/.test(first ?? "")) return { look: first ?? "" };
+  if (["tap", "rtap", "hover"].includes(verb) && one) return { [verb]: first };
+  if (verb === "dtap" && one) return { tap: first, times: 2 };
+  if (verb === "type" && one) return { type: first };
+  if (verb === "key" && one) return keyStep(first);
+  if (verb === "scroll" && words.length === 2 && Number(second)) return { scroll: first, by: Number(second) };
+  if (verb === "drag" && words.length === 3 && second === "to") return { drag: first, to: third };
+  if (verb === "drag" && words.length === 3 && second === "by" && point) return { drag: first, by: [Number(point[1]), Number(point[2])] };
+  if (verb !== "wait" || !(seconds > 0)) return null;
+  if (first === "shows" && words.length === 2) return { waitShows: second, seconds };
+  if (first === "gone" && words.length === 2) return { waitGone: second, seconds };
+  if (first === "still" && one) return { waitStill: seconds };
+  if (first === "synced" && one) return { waitSettled: seconds };
+  if (first === "editor" && one) return { waitEditor: true, seconds };
+  return null;
+}
+
 function parse(args) {
   const steps = [[]];
   for (const word of args) word === "then" ? steps.push([]) : steps.at(-1).push(word);
-  return steps.map(([first, ...rest]) => {
-    if (first === "look" && rest.length < 2) {
-      if (!/^[\w-]*$/.test(rest[0] ?? "")) throw new Refused(unknown, `a shot's label is letters, digits, - and _, not ${rest[0]}`);
-      return { look: rest[0] ?? "" };
+  return steps.map((words) => {
+    const said = words.map(quoted).join(" ");
+    let step = null;
+    try {
+      step = stepOf(words);
+    } catch (error) {
+      throw new Refused(unknown, `${words[0]} isn't JSON: ${error.message}`);
     }
-    if (first?.startsWith("{") && rest.length === 0) {
-      try {
-        return JSON.parse(first);
-      } catch (error) {
-        throw new Refused(unknown, `${first} isn't JSON: ${error.message}`);
-      }
-    }
-    throw new Refused(unknown, `not a step: ${[first, ...rest].join(" ") || "nothing"}`, `tool/drive/app do '{"tapText":"Full board"}'`);
+    if (step === null) throw new Refused(unknown, `not a step: ${said || "nothing"}`, "tool/drive/app --help");
+    return { step, said };
   });
+}
+
+function tellChanges({ screen, came, went, messages, selection, tool, sync }) {
+  const list = (names) => names.slice(0, 14).map(quoted).join("  ") + (names.length > 14 ? `  and ${names.length - 14} more` : "");
+  if (screen) say(`    now on   ${screen}`);
+  for (const message of messages) say(`    says     ${message}`);
+  if (came.length > 0) say(`    new      ${list(came)}`);
+  if (went.length > 0) say(`    gone     ${went.length > 14 ? `${went.length} controls` : list(went)}`);
+  if (selection) say(`    selected ${selection.map(quoted).join("  ") || "nothing"}`);
+  if (tool) say(`    tool     ${tool}`);
+  if (sync) say(`    sync     ${sync}`);
+}
+
+async function inspect(args) {
+  const flags = args.filter((word) => word.startsWith("--"));
+  const [scope, ...more] = args.filter((word) => !word.startsWith("--"));
+  const odd = flags.find((flag) => !["--text", "--json"].includes(flag)) ?? more[0];
+  if (odd) throw new Refused(unknown, `inspect doesn't take ${odd}`, "tool/drive/app --help");
+  const now = await ask("inspect", { texts: flags.includes("--text"), said: "inspect" });
+  if (now === null) throw new Refused(unusable, "no session is up in this checkout", "tool/drive/app up");
+  if (now.problem) throw new Refused(unusable, now.problem, now.next);
+  if (now.crash) return crashed(now.crash);
+  if (scope) now.controls = now.controls.filter((control) => control.scope === scope);
+  if (flags.includes("--json")) {
+    say(JSON.stringify(now));
+    return worked;
+  }
+  const { window, screen, sync, tool, selection, items, messages, errors, controls } = now;
+  say(`code     ${now.code.state}`);
+  say(`window   ${window.w}x${window.h}  ${window.still ? "still" : `moving: ${window.busy}`}`);
+  const { strategy } = screen;
+  say(`screen   ${screen.route}${strategy ? `  ${quoted(strategy.name)}  ${strategy.page}  ${strategy.map}${strategy.canEdit ? "" : "  view only"}` : ""}`);
+  if (screen.scopes.length > 0) say(`open     ${screen.scopes.join("  ")}`);
+  if (screen.focus) say(`focus    ${quoted(screen.focus)}`);
+  say(`sync     ${sync.status}  queued ${sync.queued}  attention ${sync.attention}  media ${sync.media}  session ${sync.session}  store ${sync.store}${sync.unsaved ? "  unsaved" : ""}`);
+  if (sync.unknown.length > 0) say(`         could not read: ${sync.unknown.join(", ")}`);
+  if (tool) say(`tool     ${tool}`);
+  if (selection.length > 0) say(`selected ${selection.map(quoted).join("  ")}`);
+  for (const message of messages) say(`says     ${message}`);
+  say(errors.length === 0 ? "errors   none" : `errors   ${errors.length}, the last:`);
+  for (const error of errors.slice(-3)) say(`  ${errorWords(error)}`);
+  if (items.length > 0) say(`items    ${items.map(({ name }) => quoted(name)).join("  ")}`);
+  const unnamed = controls.filter(({ label, key }) => label === null && key === null).length;
+  say(`controls ${controls.length}${unnamed > 0 ? `, ${unnamed} without a name` : ""}`);
+  for (const { name, role, label, state, detail, value, can } of controls) {
+    const about = [name.includes("key:") && label ? quoted(label) : "", ...state, value === null ? "" : `holds ${JSON.stringify(value)}`, detail ? `(${detail.slice(0, 60)})` : "", can.includes("rtap") ? "right-click menu" : ""];
+    say(`  ${role.padEnd(8)} ${quoted(name)}  ${about.filter(Boolean).join("  ")}`.trimEnd());
+  }
+  if (now.texts) say(`text     ${now.texts.map((text) => JSON.stringify(text)).join("  ")}`);
+  return worked;
 }
 
 async function act(args) {
   const steps = parse(args);
-  const done = await ask("do", { steps, said: `do ${steps.map((step) => Object.keys(step)[0]).join(", ")}` });
+  const done = await ask("do", { steps, said: `do ${steps.map(({ step }) => Object.keys(step)[0]).join(", ")}` });
   if (done === null) throw new Refused(unusable, "no session is up in this checkout", "tool/drive/app up");
   if (done.problem) throw new Refused(unusable, done.problem, done.next);
   if (done.results === undefined) return crashed(done.crash);
-  for (const { asked, failed: why, errors, shot, busy, ms } of done.results) {
-    const name = typeof asked === "string" ? asked : "look" in asked ? `look ${asked.look}`.trim() : JSON.stringify(asked);
-    say(`${why === null ? "ok  " : "FAILED"}  ${name}  ${(ms / 1000).toFixed(1)} s`);
+  for (const { said, failed: why, errors, shot, busy, changed, ms } of done.results) {
+    say(`${why === null ? "ok  " : "FAILED"}  ${said}  ${(ms / 1000).toFixed(1)} s`);
     if (why !== null) say(`  ${why}`);
     if (shot) say(`  ${shot}`);
+    if (changed) tellChanges(changed);
     if (busy) say(`  still moving: ${busy}`);
     for (const error of errors) say(`  new ${breaks(error) ? "error" : "message"} ${errorWords(error)}`);
   }

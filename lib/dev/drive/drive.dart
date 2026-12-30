@@ -30,7 +30,17 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' show showDialog;
+import 'package:flutter/material.dart'
+    show
+        AlertDialog,
+        ButtonStyleButton,
+        Dialog,
+        IconButton,
+        InkResponse,
+        Slider,
+        TextField,
+        Tooltip,
+        showDialog;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -106,6 +116,7 @@ import 'package:icarus/providers/interrupted_placement.dart';
 import 'package:icarus/widgets/map_door_layer.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
 import 'package:icarus/widgets/canvas_selection_layer.dart';
+import 'package:icarus/widgets/draggable_widgets/placed_widget_builder.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
@@ -118,7 +129,14 @@ import 'package:icarus/widgets/replay/replay_library_content.dart';
 import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/routes.dart';
 import 'package:icarus/providers/strategy_page.dart';
+import 'package:icarus/widgets/map_theme_tile.dart';
 import 'package:icarus/widgets/mouse_navigation.dart';
+import 'package:icarus/widgets/numeric_drag_input.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
+import 'package:icarus/widgets/folder_card.dart';
+import 'package:icarus/widgets/selectable_icon_button.dart';
+import 'package:icarus/widgets/sidebar_widgets/color_buttons.dart';
+import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/screen_zoom_provider.dart';
@@ -159,6 +177,7 @@ import 'package:icarus/dev/drive/drive_host.dart';
 
 export 'package:icarus/dev/drive/drive_guard.dart' show refuseUnsafeDriveBuild;
 
+part 'controls.dart';
 part 'live.dart';
 part 'steps/editor_steps.dart';
 part 'steps/expect_steps.dart';
@@ -166,6 +185,7 @@ part 'steps/fakes.dart';
 part 'steps/input_sim.dart';
 part 'steps/input_steps.dart';
 part 'steps/log_steps.dart';
+part 'steps/named_steps.dart';
 part 'steps/store_steps.dart';
 part 'steps/timing_steps.dart';
 part 'steps/wait_steps.dart';
@@ -546,6 +566,7 @@ Map<String, _StepHandler> _buildStepHandlers() {
   for (final table in [
     _waitSteps,
     _inputSteps,
+    _namedSteps,
     _editorSteps,
     _storeSteps,
     _expectSteps,

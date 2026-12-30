@@ -76,6 +76,7 @@ void main() {
     for (final step in [
       {'typeText': 'secret'},
       {'typeInFocused': 'secret'},
+      {'type': 'secret'},
       {
         'path': [
           [1, 1],

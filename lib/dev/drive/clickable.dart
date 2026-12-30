@@ -119,6 +119,25 @@ _Press _pressOn(RenderObject match, Offset at) {
 bool takesTheTap(RenderObject match, Offset at) =>
     _pressOn(match, at) == _Press.taken;
 
+/// Whether a press at [at] gets to [match] past layers that let it through,
+/// such as one over the map that only watches the pointer.
+bool takesTheTapBelow(RenderObject match, Offset at) {
+  if (!insideTheWindow(at)) return false;
+  for (final node in _hitAt(at).where(_takesTapsBelow(_rootOverlay()))) {
+    if (_within(node, match)) return true;
+    if (node is! RenderPointerListener ||
+        node.behavior != HitTestBehavior.translucent) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/// Whether [match] is what shows at [at], even if it takes no press there.
+bool isOnTop(RenderObject match, Offset at) =>
+    _pressOn(match, at) != _Press.refused ||
+    insideTheWindow(at) && _hitAt(at).any((node) => _within(node, match));
+
 String _named(RenderObject target) {
   Element? made;
   void visit(Element element) {

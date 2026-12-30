@@ -498,6 +498,7 @@ async function serve() {
         try {
           if (what === "up") return reply(200, await live.up(asked));
           if (what === "do") return reply(200, await live.take(asked));
+          if (what === "inspect") return reply(200, await live.inspect(asked));
           const result = await play(asked);
           lastRun = { log: result.log, clean: result.clean };
           return reply(200, result);
