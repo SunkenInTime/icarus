@@ -28,6 +28,10 @@ loads your edits, `convex/` included, in seconds. `--help` has the rest.
   asks for a new build. For final proof of a plugin change, delete
   `build/linux/x64/debug` first or use a new checkout, because a build on top of
   an earlier one can keep the old plugin.
+- **The mouse travels, so a menu can close on the way,** as it would for a
+  player. When a control is gone on arrival, try `--straight` or `--via X,Y`.
+  If no path works, a player can't reach it either: that is a bug. `--jump`
+  skips the way, so use it to set up, never as proof.
 - **When a control has no name,** `inspect` shows it as `at:X,Y`. Give it a
   `ValueKey` in the app, written out in full, `reload`, and use `key:...`. A
   key with an id in it isn't offered, because it changes with every clean run.

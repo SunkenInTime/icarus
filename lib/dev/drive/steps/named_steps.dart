@@ -3,29 +3,30 @@ part of '../drive.dart';
 /// Steps that use the names inspect prints (controls.dart).
 final Map<String, _StepHandler> _namedSteps = {
   'tap': (c, step, value, nth) async {
-    await _tap(await _reach(value as String),
-        times: (step['times'] ?? 1) as int);
+    await _pressOnName(
+      value as String,
+      _routeOf(step),
+      times: (step['times'] ?? 1) as int,
+    );
   },
   'rtap': (c, step, value, nth) async {
-    final name = value as String;
-    final at = await _reach(name);
-    _noteNoMenu(name);
-    await _tap(at, secondary: true);
+    _noteNoMenu(value as String);
+    await _pressOnName(value, _routeOf(step), secondary: true);
   },
   'hover': (c, step, value, nth) async {
-    await _hover(await _reach(value as String));
+    await _goTo(value as String, _routeOf(step));
   },
   'drag': (c, step, value, nth) async {
-    final from = await _reach(value as String);
-    await _drag([
-      from,
+    final from = await _goTo(value as String, _routeOf(step));
+    await _dragHere(
       step['to'] == null
           ? from + _point(step, 'by')
-          : await _reach(step['to'] as String),
-    ]);
+          : _find(step['to'] as String),
+    );
   },
   'scroll': (c, step, value, nth) async {
-    await _wheel(await _reach(value as String), (step['by'] as num).toDouble());
+    final at = await _goTo(value as String, _routeOf(step));
+    await _wheel(at, (step['by'] as num).toDouble());
   },
   'type': (c, step, value, nth) =>
       _inputSteps['typeInFocused']!(c, step, value, nth),

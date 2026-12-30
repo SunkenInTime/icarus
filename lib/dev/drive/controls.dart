@@ -532,32 +532,18 @@ bool _seen(RenderBox box) {
 bool _underTooltip(Offset at, _Screen screen) =>
     screen.tooltips.any((tooltip) => tooltip.contains(at));
 
-/// Where [name] is, once no tooltip covers it.
-Future<Offset> _reach(String name) async {
-  final screen = _readScreen();
-  final at = _find(name, on: screen);
-  if (_matching(name, screen) case [final control]) {
-    final twins = _pick(name, screen, screen.covered)
-        .where((twin) => twin.sight != _Sight.away);
-    if (twins.isNotEmpty) {
-      _notes.add(
-        'there ${twins.length == 1 ? 'is another' : 'are ${twins.length} more'}'
-        ' called $name, covered; this one is '
-        '${_scopeOf(control, screen) ?? 'on the page'}',
-      );
-    }
-  }
-  if (!_underTooltip(at, screen)) return at;
-  await _hover(at);
-  try {
-    await _waitFor(
-      () => !_underTooltip(at, _readScreen()),
-      2,
-    );
-  } on TimeoutException {
-    throw StateError('a tooltip covers $name and stays');
-  }
-  return _find(name);
+/// Says when [name] also means something covered, which was passed over.
+void _noteTwins(String name, _Screen screen) {
+  final control = _matching(name, screen).singleOrNull;
+  if (control == null) return;
+  final twins = _pick(name, screen, screen.covered)
+      .where((twin) => twin.sight != _Sight.away);
+  if (twins.isEmpty) return;
+  _notes.add(
+    'there ${twins.length == 1 ? 'is another' : 'are ${twins.length} more'} '
+    'called $name, covered; this one is '
+    '${_scopeOf(control, screen) ?? 'on the page'}',
+  );
 }
 
 /// What the answer to a step says besides how it went.

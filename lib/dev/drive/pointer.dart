@@ -1,0 +1,255 @@
+part of 'drive.dart';
+
+/// How the mouse gets to where it presses. Sideways first reaches a submenu
+/// that opened beside its item without crossing the items around it.
+enum _Way { sidewaysFirst, straight, jump }
+
+typedef _Route = ({_Way way, Offset? via, bool touch});
+
+_Route _routeOf(Map<String, dynamic> step) => (
+      way: switch (step['path']) {
+        'straight' => _Way.straight,
+        'jump' => _Way.jump,
+        _ => _Way.sidewaysFirst,
+      },
+      via: step['via'] == null ? null : _point(step, 'via'),
+      touch: step['touch'] == true,
+    );
+
+List<Offset> _corners(Offset from, Offset to, _Route route) {
+  final stops = [if (route.via case final via?) via, to];
+  final corners = [from];
+  for (final stop in stops) {
+    if (route.way == _Way.sidewaysFirst) {
+      corners.add(Offset(stop.dx, corners.last.dy));
+    }
+    corners.add(stop);
+  }
+  return corners;
+}
+
+/// Points at most 8 apart along [corners], so that nothing a hand would cross
+/// is stepped over.
+List<Offset> _along(List<Offset> corners) => [
+      for (var i = 1; i < corners.length; i++)
+        for (var n = 1, steps = _hops(corners[i - 1], corners[i]);
+            n <= steps;
+            n++)
+          Offset.lerp(corners[i - 1], corners[i], n / steps)!,
+    ];
+
+int _hops(Offset from, Offset to) => ((to - from).distance / 8).ceil();
+
+/// Sends [points] over real time, those due in a frame together. Whatever the
+/// mouse comes onto or leaves gets a frame to react in, as a slow hand gives
+/// it. Without that, a gap that closes a menu could be crossed between frames.
+Future<void> _move(
+  List<Offset> points,
+  PointerEvent Function(Offset at, Offset by) event,
+) async {
+  if (points.isEmpty) return;
+  final time =
+      Duration(milliseconds: (120 + points.length * 3).clamp(120, 450));
+  final clock = Stopwatch()..start();
+  var sent = 0;
+  var frames = 0;
+  while (sent < points.length || frames < 2) {
+    final share = clock.elapsedMicroseconds / time.inMicroseconds;
+    var due = (points.length * share).ceil().clamp(1, points.length);
+    if (frames == 0) due = math.min(due, (points.length / 2).ceil());
+    var over = _regionsAt(_mouseAt!);
+    while (sent < due) {
+      final at = points[sent++];
+      GestureBinding.instance.handlePointerEvent(event(at, at - _mouseAt!));
+      _mouseAt = at;
+      final now = _regionsAt(at);
+      if (!setEquals(over, now)) {
+        over = now;
+        await _frames(1);
+      }
+    }
+    await _frames(1);
+    frames++;
+  }
+}
+
+/// What notices the mouse at [at].
+Set<HitTestTarget> _regionsAt(Offset at) {
+  final hit = HitTestResult();
+  WidgetsBinding.instance.hitTestInView(
+    hit,
+    at,
+    WidgetsBinding.instance.platformDispatcher.implicitView!.viewId,
+  );
+  return {
+    for (final entry in hit.path)
+      if (entry.target is MouseTrackerAnnotation) entry.target,
+  };
+}
+
+Future<void> _travel(Offset to, _Route route) async {
+  if (_mouseAt == null) {
+    final view = WidgetsBinding.instance.platformDispatcher.implicitView!;
+    _addMouse(
+      _pointer++,
+      (view.physicalSize / view.devicePixelRatio).center(Offset.zero),
+    );
+  }
+  final pointer = _pointer++;
+  await _move(
+    route.way == _Way.jump ? [to] : _along(_corners(_mouseAt!, to, route)),
+    (at, by) => PointerHoverEvent(
+      timeStamp: _pointerClock.elapsed,
+      pointer: pointer,
+      kind: PointerDeviceKind.mouse,
+      position: at,
+      delta: by,
+    ),
+  );
+  // A hand rests before it presses. Menus that open on hover do it here.
+  await Future<void>.delayed(const Duration(milliseconds: 120));
+  await _frames(1);
+}
+
+/// Takes the mouse to [name] and looks again: it may have moved, or closed
+/// because of what the mouse crossed.
+Future<Offset> _goTo(String name, _Route route, {bool taps = false}) async {
+  if (route.touch && !taps) throw StateError('a finger can only tap');
+  final before = _readScreen();
+  var at = _find(name, on: before);
+  _noteTwins(name, before);
+  if (route.touch) return at;
+  final set = _mouseAt;
+  final way = set == null || route.way == _Way.jump
+      ? const <Offset>[]
+      : _along(_corners(set, at, route));
+  for (var tries = 0; tries < 3; tries++) {
+    await _travel(
+        at, tries == 0 ? route : (way: route.way, via: null, touch: false));
+    final Offset now;
+    try {
+      now = await _clearOfTooltips(name);
+    } on StateError catch (gone) {
+      throw StateError(
+        '$name was there when the mouse set off, and not when it arrived: '
+        '${gone.message}${_crossed(way, before, name)}',
+      );
+    }
+    if ((now - at).distance < 4) return now;
+    at = now;
+  }
+  throw StateError('$name keeps moving away from the mouse');
+}
+
+String _crossed(List<Offset> way, _Screen before, String name) {
+  const other = '. Another path may work: --straight or --via X,Y. If none '
+      'does, nobody can reach it with a mouse';
+  for (final at in way.reversed) {
+    for (final control in before.controls) {
+      if (control.name == name ||
+          control.row ||
+          !control.rect.contains(at) ||
+          // What the mouse was in all along isn't what it crossed.
+          control.rect.contains(way.first)) {
+        continue;
+      }
+      return '. The mouse last crossed ${control.name}, at '
+          '${at.dx.round()},${at.dy.round()}$other';
+    }
+  }
+  return '. The mouse crossed no other control, so it closed when the mouse '
+      'left where it was$other';
+}
+
+/// Where [name] is, once no tooltip covers it.
+Future<Offset> _clearOfTooltips(String name) async {
+  final waited = Stopwatch()..start();
+  while (true) {
+    final screen = _readScreen();
+    final at = _find(name, on: screen);
+    if (!_underTooltip(at, screen)) return at;
+    if (waited.elapsed > const Duration(seconds: 2)) {
+      throw StateError('a tooltip covers it and stays');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
+Future<void> _pressHere({bool secondary = false, int times = 1}) async {
+  final at = _mouseAt!;
+  final pointer = _pointer++;
+  final binding = GestureBinding.instance;
+  for (var i = 0; i < times; i++) {
+    if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 80));
+    binding.handlePointerEvent(
+      PointerDownEvent(
+        timeStamp: _pointerClock.elapsed,
+        pointer: pointer + i,
+        kind: PointerDeviceKind.mouse,
+        buttons: secondary ? kSecondaryMouseButton : kPrimaryMouseButton,
+        position: at,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    binding.handlePointerEvent(
+      PointerUpEvent(
+        timeStamp: _pointerClock.elapsed,
+        pointer: pointer + i,
+        kind: PointerDeviceKind.mouse,
+        position: at,
+      ),
+    );
+  }
+  _pointer += times;
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  await _frames();
+}
+
+Future<void> _pressOnName(String name, _Route route,
+    {bool secondary = false, int times = 1}) async {
+  final at = await _goTo(name, route, taps: !secondary);
+  if (route.touch) {
+    return _tap(at, touch: true, times: times);
+  }
+  await _pressHere(secondary: secondary, times: times);
+}
+
+Future<void> _dragHere(Offset to) async {
+  final pointer = _pointer++;
+  final binding = GestureBinding.instance;
+  binding.handlePointerEvent(
+    PointerDownEvent(
+      timeStamp: _pointerClock.elapsed,
+      pointer: pointer,
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryMouseButton,
+      position: _mouseAt!,
+    ),
+  );
+  try {
+    await _frames(2);
+    await _move(
+      _along([_mouseAt!, to]),
+      (at, by) => PointerMoveEvent(
+        timeStamp: _pointerClock.elapsed,
+        pointer: pointer,
+        kind: PointerDeviceKind.mouse,
+        buttons: kPrimaryMouseButton,
+        position: at,
+        delta: by,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  } finally {
+    binding.handlePointerEvent(
+      PointerUpEvent(
+        timeStamp: _pointerClock.elapsed,
+        pointer: pointer,
+        kind: PointerDeviceKind.mouse,
+        position: _mouseAt!,
+      ),
+    );
+  }
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  await _frames();
+}
