@@ -50,6 +50,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   return {
     'failed': failed,
     'skipped': skipped,
+    if (request['steps'] == true) 'steps': [..._stepHandlers.keys],
     'size': [size.width.round(), size.height.round()],
     'earlier': earlier,
     'errors': _untold(),
@@ -82,6 +83,11 @@ String? _refusal(Map<String, dynamic> step) {
   if (_types(step) && _passwordOnScreen()) {
     return 'a password field is on screen, and what is typed gets logged; '
         'sign in with {"signIn": true}';
+  }
+  // It could be a misspelled step that types, so it isn't logged.
+  if (step.keys.firstOrNull case final name?
+      when !_stepHandlers.containsKey(name)) {
+    return 'no step called $name';
   }
   return null;
 }
