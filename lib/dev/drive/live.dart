@@ -74,10 +74,13 @@ List<List<Object?>> _agesOnScreen() {
   final found = <List<Object?>>[];
   for (final (box, words) in texts) {
     final rect = _rectOf(box);
-    final seen = [
-      for (var x = rect.left + 0.5; x < rect.right; x++)
-        if (shows(box, Offset(x, rect.center.dy))) x,
+    final columns = [
+      for (var x = rect.left + 0.5; x < rect.right; x++) x,
     ];
+    bool showsAt(double x) => shows(box, Offset(x, rect.center.dy));
+    // Nothing smaller than an age covers one, so its ends and middle tell.
+    final whole = [columns.first, rect.center.dx, columns.last].every(showsAt);
+    final seen = whole ? columns : [...columns.where(showsAt)];
     if (seen.isEmpty) continue;
     found.add([
       rect.left,
@@ -109,12 +112,31 @@ List<String> _passing() {
   ]..sort();
 }
 
-/// Set while a look is taken: its picture is compared with another one later.
-var _looking = false;
+/// Set while a look is taken. Has `before`, the path of the picture it is
+/// compared with and what was told about that one, when there is one.
+Map<String, dynamic>? _looking;
+
+/// What is told about the frame a look is taken of.
 Map<String, Object?>? _look;
 
-/// What to know about the frame a look is taken of. A look that can't be read
-/// is still a picture.
+/// Reads the frame a look is about to be taken of. When something passes that
+/// didn't then, or the other way round, waits for it and reads again.
+Future<void> _readLook(Map<String, dynamic>? before) async {
+  _look = _lookNow();
+  if (before == null || _look == null) return;
+  final passing = (before['passing'] as List).cast<String>();
+  if (listEquals(_look!['passing'] as List<String>, passing)) return;
+  try {
+    await _waitUntilPassed(passing, {...(before['seen'] as List).cast()});
+  } catch (error) {
+    // The picture is taken without it, and says what it couldn't tell.
+    _log('LOOK not awaited: ${_lines('$error', 1, '')}');
+  }
+  await _frames();
+  _look = _lookNow();
+}
+
+/// Null when it can't be read. The look is still a picture then.
 Map<String, Object?>? _lookNow() {
   try {
     return {'ages': _agesOnScreen(), 'passing': _passing()};
@@ -188,21 +210,11 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
         _notes.add('this step jumps the mouse; tap, hover and drag move it as '
             'a hand does');
       }
-      if (request
-          case {'passing': final List<dynamic> before, 'seen': final List seen}) {
-        try {
-          await _waitUntilPassed(
-              before.cast<String>(), {...seen.cast<String>()});
-        } catch (error) {
-          // The picture is taken without it, and says what it couldn't tell.
-          _log('LOOK not awaited: ${_lines('$error', 1, '')}');
-        }
-      }
-      _looking = request['look'] == true;
+      _looking = (request['look'] as Map?)?.cast();
       try {
         await _take(step);
       } finally {
-        _looking = false;
+        _looking = null;
       }
       failed = _said('FAIL', step, from);
       skipped = _said('SKIP', step, from);

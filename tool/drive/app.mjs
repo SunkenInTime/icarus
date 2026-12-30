@@ -201,9 +201,12 @@ function tellPictures({ shots, withMain, filmed, out }, clean) {
   else if (!withMain.edited) say("  no before and after: the code is still main's");
   else {
     try {
-      const { pairs, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS" });
+      const { sheets, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS" });
       say("pictures for the pull request:");
-      for (const { file, notes } of pairs) for (const words of [`  changed    ${file}`, ...notes.map((note) => `    ${note}`)]) say(words);
+      for (const { file, pairs } of sheets) {
+        say(`  changed    ${pairs.map(({ name }) => name).join(", ")}: ${file}`);
+        for (const { name, notes } of pairs) for (const note of notes) say(`    ${name}: ${note}`);
+      }
       for (const { name, ages } of same) say(`  unchanged  ${name}${ages ? ", apart from how long ago it says something was" : ""}`);
       for (const { name, why } of alone) say(`  NO BEFORE  ${name}: ${why}`);
       say(`  paste      ${markdown}`);

@@ -404,7 +404,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       const begun = Date.now();
       const shot = "look" in asked ? shotPath(asked.look) : null;
       live.stepping = true;
-      const result = await step(shot === null ? asked : { shot }, said, shot === null ? {} : { look: true });
+      const result = await step(shot === null ? asked : { shot }, said, shot === null ? {} : { look: {} });
       live.stepping = false;
       if (result.unsure) record({ unknown: said, why: result.failed });
       else if (result.failed !== null) record({ note: `failed, and isn't repeated: ${said}` });
@@ -555,14 +555,15 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   async function repeat(entry, earlier) {
     const waits = Object.keys(entry).some((key) => /^wait[A-Z]/.test(key));
     const shot = "look" in entry ? shotPath(entry.look) : null;
-    const { of, ages: wasAges, passing: wasPassing, exploring } = entry;
+    const { of, ages = [], passing: wasPassing, seen = [], exploring } = entry;
     const moved = of !== undefined && of !== live.old.base;
-    const before = moved ? undefined : entry.before;
-    const look = shot === null ? {} : { look: true, passing: before && wasPassing, seen: entry.seen };
+    const gone = entry.before !== undefined && !fs.existsSync(entry.before);
+    const before = moved || gone ? undefined : entry.before;
+    const look = shot === null ? {} : { look: before ? { before: { path: before, ages, passing: wasPassing ?? [], seen } } : {} };
     const result = await step(shot === null ? entry : { shot }, wordsFor(entry), { ...blind, patience: 10, still: !waits, settle: false, compare: !waits, ...look });
     if (shot !== null && result.failed === null) {
-      const notBefore = moved ? `it is of ${of.slice(0, 9)}, and this branch has a newer main in it now` : (entry.notBefore ?? "the recording doesn't say what code it was taken of");
-      live.shotsTaken.push({ exploring, name: entry.look || path.basename(shot).replace(/(\.OLD-CODE|\.DOUBTFUL)?\.png$/, ""), file: shot, before, of, ...result.look, wasAges, wasPassing, notBefore, stepsEdited: entry.after !== madeOf(earlier) });
+      const notBefore = moved ? `it is of ${of.slice(0, 9)}, and this branch has a newer main in it now` : gone ? "its before picture is gone" : (entry.notBefore ?? "the recording doesn't say what code it was taken of");
+      live.shotsTaken.push({ exploring, name: entry.look || path.basename(shot).replace(/(\.OLD-CODE|\.DOUBTFUL)?\.png$/, ""), file: shot, before, of, ...result.look, wasPassing, notBefore, stepsEdited: entry.after !== madeOf(earlier) });
     }
     return result;
   }

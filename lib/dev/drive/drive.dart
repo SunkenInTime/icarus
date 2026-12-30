@@ -177,6 +177,7 @@ import 'package:icarus/dev/drive/drive_host.dart';
 
 export 'package:icarus/dev/drive/drive_guard.dart' show refuseUnsafeDriveBuild;
 
+part 'compare.dart';
 part 'controls.dart';
 part 'drawn.dart';
 part 'live.dart';
@@ -579,7 +580,9 @@ Future<PageTransitionState> _shot(String path) async {
         'use another name');
   }
   await _frames();
-  if (_looking) _look = _lookNow();
+  if (_looking case final looking?) {
+    await _readLook((looking['before'] as Map?)?.cast());
+  }
   final transition = appProviderContainer.read(transitionProvider);
   final view = RendererBinding.instance.renderViews.first;
   final layer =
@@ -589,7 +592,12 @@ Future<PageTransitionState> _shot(String path) async {
   final image = await layer.toImage(
     Offset.zero & (view.size * view.flutterView.devicePixelRatio),
   );
-  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  final png = image.toByteData(format: ui.ImageByteFormat.png);
+  if ((_looking?['before'], _look) case (final Map before, final look?)) {
+    look['change'] = await _changeSince(
+        before.cast(), image, look['ages']! as List<List<Object?>>);
+  }
+  final bytes = await png;
   await _host.writeBytes(path, bytes!.buffer.asUint8List());
   return transition;
 }

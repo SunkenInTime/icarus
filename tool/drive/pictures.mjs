@@ -20,35 +20,26 @@ export function comparedWithMain(repo) {
   return { base: base.stdout.trim(), changed: `${edited.stdout}${added.stdout}`.split("\n").filter(Boolean) };
 }
 
-/// Pairs each of [looks], { name, file, before, of, ages, wasAges, passing,
-/// wasPassing, notBefore, exploring, stepsEdited }, with what it showed on the
-/// old code, and writes the pictures and the Markdown, with the [film] when
-/// there is one, to [out].
+/// Sorts [looks], { name, file, before, of, change, passing, wasPassing,
+/// notBefore, exploring, stepsEdited }, by what the app found when it compared
+/// each with its before picture. Writes the pictures and the Markdown, with the
+/// [film] when there is one, to [out].
 export function present({ out, looks, film, verdict }) {
   const [pairs, same, without] = [[], [], []];
   for (const look of looks) {
-    if (look.before === undefined || !fs.existsSync(look.before)) {
-      without.push({ ...look, why: look.notBefore ?? "its before picture is gone" });
-      continue;
-    }
-    const [was, is] = [sizeOf(look.before), sizeOf(look.file)].map((size) => size.join("x"));
-    if (was !== is) {
-      without.push({ ...look, why: `the window was ${was} then and ${is} now` });
-      continue;
-    }
-    const { change, ages } = compare(look);
-    if (change === null) {
-      same.push({ name: look.name, ages });
-      continue;
-    }
-    const file = path.join(out, `pair-${pairs.length + 1}-${look.name}.png`);
-    join(look.before, look.file, change, file);
-    pairs.push({ name: look.name, file, notes: doubtsAbout(look) });
+    const { name, change } = look;
+    if (look.before === undefined) without.push({ ...look, why: look.notBefore });
+    else if (!change) without.push({ ...look, why: "the app couldn't read its own screen" });
+    else if (change.problem) without.push({ ...look, why: `the two couldn't be compared: ${change.problem}` });
+    else if (change.was) without.push({ ...look, why: `the window was ${change.was} then and another size now` });
+    else if (change.box === null) same.push({ name, ages: change.onlyAges });
+    else pairs.push({ ...look, notes: doubtsAbout(look) });
   }
+  const sheets = join(pairs, out);
   // A look again after the edit has its before in the first of that name.
   const alone = without.filter(({ name, exploring }) => !exploring || ![...pairs, ...same].some((one) => one.name === name));
   const base = looks.find(({ of }) => of)?.of;
-  return { pairs, same, alone, markdown: markdown({ out, base, pairs, same, alone, film, verdict }) };
+  return { sheets, same, alone, markdown: markdown({ out, base, sheets, same, alone, film, verdict }) };
 }
 
 /// Makes the GIF of what was [filmed] in [out]. Answers { file } or { problem }.
@@ -75,25 +66,9 @@ function doubtsAbout({ passing, wasPassing, stepsEdited }) {
   return notes;
 }
 
-/// The rectangle in which a look differs from the old one, or null. How long
-/// ago something was changed, as in "2 minutes ago", depends on when the
-/// picture was taken, so only that being different is no change.
-function compare({ before, file, ages, wasAges }) {
-  const [width, height] = sizeOf(file);
-  const measure = (hidden) => {
-    const cover = hidden.flatMap(([left, top, right, bottom]) => ["-draw", `rectangle ${left},${top} ${right},${bottom}`]);
-    const picture = (one) => ["(", one, "-fill", "black", ...cover, ")"];
-    // Any difference counts, in any color. The border is for %@, which takes
-    // the corners for what is around the change.
-    const measured = run("convert", [...picture(before), ...picture(file), "-alpha", "off", "-compose", "difference", "-composite", "-separate", "-evaluate-sequence", "max", "-threshold", "0", "-compose", "over", "-bordercolor", "black", "-border", "1", "-format", "%[fx:maxima] %@", "info:"]);
-    const [, most, w, h, x, y] = /^(\S+) (\d+)x(\d+)\+(\d+)\+(\d+)$/.exec(measured) ?? [];
-    if (most === undefined) throw new Error(`the pictures couldn't be compared: ${measured}`);
-    return Number(most) > 0 ? [x - 1, y - 1, Number(w), Number(h)] : null;
-  };
-  const found = measure(aged(wasAges ?? [], ages ?? []));
-  if (found === null) return { change: null, ages: measure([]) !== null };
-  const [x, y, w, h] = found;
-  // Enough around it to see where in the app it is.
+/// The part of a picture to show for a change in [x, y, w, h]: with enough
+/// around it to see where in the app it is.
+function cropAround([x, y, w, h], width, height) {
   const cut = (from, size, most, least) => {
     const around = Math.max(70, (least - size) / 2, size * 0.3);
     const start = Math.max(0, Math.floor(from - around));
@@ -101,38 +76,51 @@ function compare({ before, file, ages, wasAges }) {
   };
   const [left, wide] = cut(x, w, width, 420);
   const [top, high] = cut(y, h, height, 260);
-  return { change: wide * high > width * height * 0.6 ? { x: 0, y: 0, width, height } : { x: left, y: top, width: wide, height: high }, ages: false };
+  return wide * high > width * height * 0.6 ? [0, 0, width, height] : [left, top, wide, high];
 }
 
-/// The places in both pictures where only the age itself is another: the words
-/// differ, and not where they are or how they look. Each is the left, top, right
-/// and bottom of what shows of it in both.
-const aged = (before, now) => {
-  const near = (a, b) => Math.abs(a - b) < 0.1;
-  return before.flatMap(([x, y, w, h, words, style, from, to]) => {
-    const is = now.find((one) => near(one[1], y) && near(one[3], h) && one[5] === style && (near(one[0], x) || near(one[0] + one[2], x + w)));
-    if (!is || is[4] === words) return [];
-    // Around both, up to what covers either.
-    const left = Math.max(Math.min(x, is[0]) - 2, from ?? 0, is[6] ?? 0);
-    const right = Math.min(Math.max(x + w, is[0] + is[2]) + 2, to ?? Infinity, is[7] ?? Infinity);
-    return left < right ? [[left, y, right, y + h].map(Math.round)] : [];
+/// Puts [pairs] below each other in as few pictures as stay readable: whoever
+/// opens one longer than this gets it made smaller.
+function join(pairs, out) {
+  const longest = 1500;
+  const sheets = [];
+  for (const pair of pairs) {
+    const [width, height] = sizeOf(pair.file);
+    const crop = cropAround(pair.change.box, width, height);
+    // Side by side when they fit in a pull request.
+    const beside = crop[2] <= 780;
+    const high = (crop[3] + 40) * (beside ? 1 : 2);
+    if (sheets.length === 0 || sheets.at(-1).high + high > longest) sheets.push({ pairs: [], high: 0 });
+    sheets.at(-1).pairs.push({ ...pair, crop, beside });
+    sheets.at(-1).high += high;
+  }
+  return sheets.map(({ pairs }, i) => {
+    const file = path.join(out, `before-after${i === 0 ? "" : `-${i + 1}`}.png`);
+    const side = (picture, label, [x, y, w, h]) => [
+      "(", "-background", "#18181b", "-fill", "#e4e4e7", "-pointsize", "18", `label: ${label} `,
+      "(", picture, "-gravity", "NorthWest", "-crop", `${w}x${h}+${x}+${y}`, "+repage", ")", "-gravity", "West", "-append", "-bordercolor", "#18181b", "-border", "8", ")",
+    ];
+    const rows = pairs.flatMap(({ name, before, file: after, crop, beside }) => ["(", ...side(before, `Before: ${name}`, crop), ...side(after, `After: ${name}`, crop), "-gravity", "NorthWest", beside ? "+append" : "-append", ")"]);
+    run("convert", ["-background", "#18181b", ...rows, "-gravity", "NorthWest", "-append", file]);
+    return { file, pairs };
   });
-};
-
-const sizeOf = (file) => run("identify", ["-format", "%w %h", file]).split(" ").map(Number);
-
-/// One picture of both, side by side when they fit in a pull request.
-function join(before, after, { x, y, width, height }, to) {
-  const side = (file, label) => [
-    "(", "-background", "#18181b", "-fill", "#e4e4e7", "-pointsize", "18", `label: ${label} `,
-    "(", file, "-gravity", "NorthWest", "-crop", `${width}x${height}+${x}+${y}`, "+repage", ")", "-gravity", "West", "-append", "-bordercolor", "#18181b", "-border", "8", ")",
-  ];
-  run("convert", ["-background", "#18181b", ...side(before, "Before"), ...side(after, "After"), "-gravity", "NorthWest", width <= 780 ? "+append" : "-append", to]);
 }
 
-function markdown({ out, base, pairs, same, alone, film, verdict }) {
+/// The width and height a PNG says it has.
+function sizeOf(file) {
+  const start = Buffer.alloc(24);
+  const open = fs.openSync(file);
+  fs.readSync(open, start, 0, 24, 0);
+  fs.closeSync(open);
+  return [start.readUInt32BE(16), start.readUInt32BE(20)];
+}
+
+function markdown({ out, base, sheets, same, alone, film, verdict }) {
   const lines = [];
-  for (const { name, file, notes } of pairs) lines.push(`![Before and after: ${name}](${file})`, "", ...notes.flatMap((note) => [note, ""]));
+  for (const { file, pairs } of sheets) {
+    lines.push(`![Before and after: ${pairs.map(({ name }) => name).join(", ")}](${file})`, "");
+    for (const { name, notes } of pairs) for (const note of notes) lines.push(`\`${name}\`: ${note}`, "");
+  }
   if (film) lines.push(`![The steps in the app](${film})`, "");
   if (same.length > 0) lines.push(`Unchanged: ${same.map(({ name }) => `\`${name}\``).join(", ")}.`, "");
   for (const { name, file, why } of alone) lines.push(`![After: ${name}](${file})`, "", `No before picture of \`${name}\`: ${why}.`, "");
