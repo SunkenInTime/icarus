@@ -84,7 +84,7 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
       return { failed: "the app stopped", errors: [], busy: null };
     }
     keep(answer.earlier, "between commands");
-    return { failed: answer.failed, errors: keep(answer.errors, said), busy: answer.busy };
+    return { failed: answer.failed, refused: answer.refused, errors: keep(answer.errors, said), busy: answer.busy };
   }
 
   /// Takes [steps] in order. Stops at the first that fails or breaks
@@ -98,7 +98,8 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
       const begun = Date.now();
       const shot = "look" in asked ? shotPath(asked.look) : null;
       const result = await step(shot === null ? asked : { shot });
-      results.push({ asked, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
+      // A refused step may hold a password.
+      results.push({ asked: result.refused ? Object.keys(asked)[0] : asked, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
       if (result.failed !== null || result.errors.some(breaks)) break;
     }
     return { results, untried: steps.length - results.length, ...status() };
@@ -120,17 +121,24 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
   function sources() {
     const times = new Map();
     const packages = path.join(repo, "packages");
-    const folders = ["lib", "assets", ...fs.readdirSync(packages).map((name) => `packages/${name}/lib`)];
+    const folders = ["lib", "assets", "shaders", "convex", "third_party/convex_flutter/lib", ...fs.readdirSync(packages).map((name) => `packages/${name}/lib`)];
     for (const folder of folders.map((name) => path.join(repo, name)).filter((name) => fs.existsSync(name))) {
       for (const entry of fs.readdirSync(folder, { recursive: true, withFileTypes: true })) {
         if (!entry.isFile()) continue;
         const file = path.join(entry.parentPath, entry.name);
         // The build writes these from the .arb files beside them.
-        if (file.includes("/l10n/generated/")) continue;
+        if (file.includes("/l10n/generated/") || file.includes("/convex/_generated/") || file.endsWith(".test.ts")) continue;
         times.set(path.relative(repo, file), fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs);
       }
     }
     return times;
+  }
+
+  /// Collects what went wrong since the last command.
+  async function refresh() {
+    if (live === null || live.crash !== null || app().exited) return;
+    const answer = await call({});
+    if (!("error" in answer)) keep([...answer.earlier, ...answer.errors], "between commands");
   }
 
   function status() {
@@ -140,5 +148,5 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
     return { account, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3) }, stopped, crash, out, log };
   }
 
-  return { up, take, status };
+  return { up, take, refresh, status };
 }

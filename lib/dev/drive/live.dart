@@ -23,8 +23,10 @@ var _told = 0;
 Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   final earlier = _untold();
   String? failed;
+  var refused = false;
   if (request['step'] case final Map<String, dynamic> step) {
     failed = _refusal(step);
+    refused = failed != null;
     if (failed == null) {
       final failedBefore = _failedSteps;
       await _take(step);
@@ -34,6 +36,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   }
   return {
     'failed': failed,
+    'refused': refused,
     'earlier': earlier,
     'errors': _untold(),
     'busy': _notStill(),

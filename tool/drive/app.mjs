@@ -113,7 +113,7 @@ async function act(args) {
   if (done.problem) throw new Refused(unusable, done.problem, done.next);
   if (done.results === undefined) return crashed(done.crash);
   for (const { asked, failed: why, errors, shot, busy, ms } of done.results) {
-    const name = "look" in asked ? `look ${asked.look}`.trim() : JSON.stringify(asked);
+    const name = typeof asked === "string" ? asked : "look" in asked ? `look ${asked.look}`.trim() : JSON.stringify(asked);
     say(`${why === null ? "ok  " : "FAILED"}  ${name}  ${(ms / 1000).toFixed(1)} s`);
     if (why !== null) say(`  ${why}`);
     if (shot) say(`  ${shot}`);

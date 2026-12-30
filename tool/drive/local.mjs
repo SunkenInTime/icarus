@@ -471,6 +471,7 @@ async function serve() {
         const what = url.pathname.slice("/control/".length);
         if (what !== "status") lastUse = Date.now();
         if (what === "status") {
+          if (busy === null) await live.refresh();
           return reply(200, {
             up: true,
             checkout: repo,
