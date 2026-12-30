@@ -44,7 +44,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
   /// Starts the app on an empty device, signed in as [account]. A [fresh]
   /// start uses a new account with a copy of its first library, because the
   /// server keeps what earlier sessions changed.
-  async function begin({ account = "player", size, fresh = false, folder = "-live" }) {
+  async function begin({ account = "player", size, fresh = false, folder = "-live", lap = () => {} }) {
     if (live !== null && live.crash === null && !app().exited) {
       if (live.stuck !== null) return { problem: live.stuck, next: anew };
       const problem = await closeLibrary();
@@ -63,7 +63,9 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     );
     if (problem !== null) return { problem: `${problem}\n${words()}`, next: "fix it, then tool/drive/app up" };
     live = { ...run, account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [] };
+    lap("restart");
     const opened = await open(size ?? [1600, 900], filled);
+    lap("sign-in");
     if (opened === null) return { native, ...status() };
     live = null;
     return opened;
@@ -260,7 +262,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
 
   async function step(asked, said = wordsFor(asked), also = {}) {
     const request = { ...(asked === null ? { settle: true } : { step: asked }), ...also };
-    const answer = await call({ ...request, inspect: "all" }, { longest: patience(asked), during: said });
+    const answer = await call({ inspect: "all", ...request }, { longest: patience(asked), during: said });
     if ("error" in answer) {
       for (let waited = 0; live.stuck === null && waited < 3000 && !app().exited; waited += 50) await sleep(50);
       if (!app().exited) return { failed: live.stuck ?? `the app didn't answer: ${answer.error}`, unsure: true, errors: [] };
@@ -353,7 +355,13 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       const rebuild = changed(app().builtFrom, builtFrom());
       if (rebuild.length > 0) return { refused: `needs a rebuild: ${rebuild.slice(0, 3).join(", ")} changed`, next: `tool/drive/app down, then replay ${recording}` };
     }
-    const begun = await begin({ account: asked.account, size: asked.size, fresh: true, folder: "-replay" });
+    const timing = [];
+    let since = Date.now();
+    const lap = (what) => {
+      timing.push(`${what} ${((Date.now() - since) / 1000).toFixed(1)} s`);
+      since = Date.now();
+    };
+    const begun = await begin({ account: asked.account, size: asked.size, fresh: true, folder: "-replay", lap });
     if (begun.problem || begun.crash) return begun;
     Object.assign(live, { recording, from: "replay" });
     const steps = asked.steps.filter((entry) => !("note" in entry));
@@ -373,7 +381,8 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       if (result.shortcut) seen[result.shortcut]++;
       if (wrong.length > 0 || live.errors.some(breaks)) break;
     }
-    const told = () => ({ recording, from: asked.from, steps: steps.length, played, seen, failedThen: asked.steps.filter(({ note }) => note?.startsWith("failed")).length, wrong, shots: live.shotsTaken });
+    lap("steps");
+    const told = () => ({ timing, recording, from: asked.from, steps: steps.length, played, seen, failedThen: asked.steps.filter(({ note }) => note?.startsWith("failed")).length, wrong, shots: live.shotsTaken });
     if (steps.length === 0) wrong.push("the recording has no steps");
     if (played < steps.length || wrong.length > 0) return { ...status(), ...told(), clean: false };
     // What the last step set going can still go wrong.
@@ -384,6 +393,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if (app().exited) live.crash = { during: "the closing checks", words: words() };
     if ("error" in answer) return { ...status(), ...told(), clean: false, wrong: [live.stuck ?? `the closing checks gave no answer: ${answer.error}`] };
     keep([...answer.earlier, ...answer.errors], "the closing checks");
+    lap("checks");
     const { compared, unjudged } = answer.ended;
     if (code().state !== "current") wrong.push(`files changed while it played: ${code().edited.slice(0, 3).join(", ")}`);
     if (!answer.ended.clean && !live.errors.some(breaks)) wrong.push("the closing checks found a problem; the log has it");

@@ -161,6 +161,7 @@ async function replay(args) {
   for (const shot of now.shots) say(`  shot       ${shot}`);
   say(`  recording  ${now.recording}`);
   say(`  log        ${now.log}`);
+  say(`  took       ${now.timing.join(", ")}`);
   if (now.stopped && now.crash) return crashed(now.crash);
   if (now.stuck) return stuck();
   say(now.reopening ? "the app is opening again, at the library with these steps done; the next command waits for it" : "the session is where the replay stopped");
