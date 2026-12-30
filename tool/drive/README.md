@@ -79,8 +79,8 @@ touches a strategy, open it: the line then ends
   enters the queues that sync watches. Wait for what the player would see, in
   the same `do` as the step that causes it: a message is gone after 3 seconds.
 - **Use the screen for what you are proving.** `do` also takes any script step
-  as JSON, such as `'{"addAgent":"mine","agent":"jett","at":[400,400]}'`. Steps like that skip
-  the screen, so `replay` counts them as set-up.
+  as JSON, such as `'{"addAgent":"mine","agent":"jett","at":[400,400]}'`. Steps
+  like that skip the screen, so `replay` counts them as set-up.
 - **CLEAN means nothing the driver checks went wrong,** not that the screen
   looks right. Look at the pictures.
 
