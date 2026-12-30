@@ -16,6 +16,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, settingsFor, app, words }) {
   let live = null;
   let keys = null;
+  let known = new Set();
 
   /// Opens the session signed in, or answers how the open one is.
   async function up({ account, size }) {
@@ -28,7 +29,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       if (live.stuck !== null) return { problem: live.stuck, next: anew };
       const problem = size === undefined ? null : await resize(size);
       if (problem !== null) return { problem, next: live.crash === null ? "tool/drive/app status" : "tool/drive/app up" };
-      return status(true);
+      return status();
     }
     const run = newRun("-live");
     live = null;
@@ -42,7 +43,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if (problem !== null) return { problem: `${problem}\n${words()}`, next: "fix it, then tool/drive/app up" };
     live = { ...run, account: account ?? "player", size: null, loaded, loadedAtRestart: loaded, atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0 };
     const opened = await open(size ?? [1600, 900]);
-    if (opened === null) return { native, ...status(true) };
+    if (opened === null) return { native, ...status() };
     live = null;
     return opened;
   }
@@ -52,11 +53,12 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
   async function open(size) {
     const ready = Date.now() + 60_000;
     let first;
-    while ("error" in (first = await call({}))) {
+    while ("error" in (first = await call({ steps: true }))) {
       if (app().exited || Date.now() > ready) return { problem: `The app never answered:\n${words()}`, next: anew };
       await sleep(100);
     }
     keep([...first.earlier, ...first.errors], "starting");
+    known = new Set(["look", ...first.steps]);
     for (const opening of [
       { waitAppReady: 60 },
       // The welcome tour covers a new player's library.
@@ -125,7 +127,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
   /// The session after a reload, with what went wrong because of it apart from
   /// the errors up to number [before].
   function reloaded(before) {
-    const now = status(true);
+    const now = status();
     const { untold } = now.errors;
     return { ...now, earlier: untold.filter(({ n }) => n <= before), fresh: untold.filter(({ n }) => n > before) };
   }
@@ -161,7 +163,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
   /// Assets the app has read may still be in its memory.
   function assetDoubts(now) {
     return changed(live.loadedAtRestart, now)
-      .filter((file) => file.startsWith("assets/"))
+      .filter((file) => /^(packages\/\w+\/)?(assets|fonts)\//.test(file))
       .map((file) => ({ file, line: 1, why: "an asset the app may have in memory" }));
   }
 
@@ -204,6 +206,17 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     });
   }
 
+  /// [step] as it is shown and kept, in the [words] it was asked in. What is
+  /// typed could be a password, so it is left out, and a step the app doesn't
+  /// know could be a misspelled one that types.
+  function wordsFor(step, words = JSON.stringify(step)) {
+    const [name] = Object.keys(step);
+    if (!known.has(name)) return JSON.stringify({ [name]: "…" });
+    const safe = JSON.stringify(step, (key, value) => (/^type/i.test(key) ? "…" : value));
+    if (safe === JSON.stringify(step)) return words;
+    return /^\w/.test(words) ? `${words.split(" ")[0]} …` : safe;
+  }
+
   async function step(asked, said = wordsFor(asked)) {
     const request = asked === null ? { settle: true } : { step: asked };
     const answer = await call({ ...request, inspect: "all" }, { longest: patience(asked), during: said });
@@ -233,7 +246,6 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if (answer.inspect === null) return { problem: `The screen couldn't be read: ${live.errors.at(-1).text}`, next: "tool/drive/app look" };
     const { v, ...screen } = answer.inspect;
     const untold = live.errors.length - live.told;
-    live.told = live.errors.length;
     return { v, code: { loadedBy: live.loadedBy, ...code() }, ...screen, errors: live.errors, untold };
   }
 
@@ -255,7 +267,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       results.push({ said, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
       if (result.failed !== null || result.errors.some(breaks)) break;
     }
-    const now = status(true);
+    const now = status();
     const own = new Set(results.flatMap(({ errors }) => errors));
     return { results, earlier: now.errors.untold.filter((error) => !own.has(error)), untried: steps.length - results.length, ...now };
   }
@@ -276,9 +288,9 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
 
   /// When each file the app is made from last changed.
   function sources() {
-    const times = new Map();
+    const times = new Map([["l10n.yaml", fs.statSync(path.join(repo, "l10n.yaml"), { throwIfNoEntry: false })?.mtimeMs]]);
     const packages = path.join(repo, "packages");
-    const folders = ["lib", "assets", "shaders", "convex", "third_party/convex_flutter/lib", ...fs.readdirSync(packages).map((name) => `packages/${name}/lib`)];
+    const folders = ["lib", "assets", "shaders", "convex", "third_party/convex_flutter/lib", ...fs.readdirSync(packages).flatMap((name) => ["lib", "assets", "fonts"].map((part) => `packages/${name}/${part}`))];
     for (const folder of folders.map((name) => path.join(repo, name)).filter((name) => fs.existsSync(name))) {
       for (const entry of fs.readdirSync(folder, { recursive: true, withFileTypes: true })) {
         if (!entry.isFile()) continue;
@@ -299,14 +311,16 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if (!("error" in answer)) keep([...answer.earlier, ...answer.errors], between);
   }
 
-  /// How the session is. [tells] means whoever asked is shown every error
-  /// nobody was shown yet.
-  function status(tells = false) {
+  /// Remembers that someone was shown [errors], from an answer.
+  function shown(errors) {
+    if (live !== null && errors !== undefined) live.told = Math.max(live.told, errors.count ?? errors.length);
+  }
+
+  function status() {
     if (live === null) return null;
     const { account, size, errors, crash, broken, stuck, out, log } = live;
     const stopped = crash !== null || app().exited;
     const untold = errors.slice(live.told);
-    if (tells) live.told = errors.length;
     return { account, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3), untold }, stopped, stuck, crash, broken, out, log };
   }
 
@@ -335,7 +349,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     return new Map(names.map((name) => [name, fs.readFileSync(path.join(repo, name), "utf8")]));
   }
 
-  return { up, take, inspect, reload, refresh, status };
+  return { up, take, inspect, reload, refresh, shown, status };
 }
 
 /// What a player would notice between two looks at the screen.
@@ -354,14 +368,6 @@ function changes(before, now) {
     sync: before.sync.status === now.sync.status ? null : now.sync.status,
   };
   return changed;
-}
-
-/// [step] as it is shown and kept, in the [words] it was asked in. What is
-/// typed could be a password, so it is left out.
-function wordsFor(step, words = JSON.stringify(step)) {
-  const safe = JSON.stringify(step, (key, value) => (/^type/i.test(key) ? "…" : value));
-  if (safe === JSON.stringify(step)) return words;
-  return /^\w/.test(words) ? `${words.split(" ")[0]} …` : safe;
 }
 
 /// How long [step] may take: longer than any step waits by itself, and what
