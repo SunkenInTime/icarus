@@ -99,8 +99,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const loaded = sources();
     const atRestart = dartSources();
     const old = comparedWithMain(repo);
-    const code = startCode();
-    const why = full ? "you asked for it" : !fresh ? "it is the first of this session" : needsFullStart(old, code);
+    const startsWith = startCode();
+    const why = full ? "you asked for it" : !fresh ? "it is the first of this session" : needsFullStart(old, startsWith);
     const signedIn = why === null;
     // An app that is signed in from the start would show what there is so far.
     const incomplete = fresh ? await complete(filled) : null;
@@ -118,7 +118,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     lap("restart");
     const opened = await open(size ?? [1600, 900], { signedIn }).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
     lap("sign-in");
-    if (opened === null && !signedIn) keepDevice(code);
+    if (opened === null && !signedIn) keepDevice(startsWith);
     if (folder === "-live") prepareCopy();
     // The first step is compared with this.
     if (opened === null && folder === "-live") {

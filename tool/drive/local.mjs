@@ -456,8 +456,8 @@ async function serve() {
     const email = emailOf(login);
     const answer = signInAnswer(issuer, email);
     fs.mkdirSync(store, { recursive: true });
-    fs.writeFileSync(path.join(store, "app_preferences_box.hive"), returning.preferences);
-    fs.writeFileSync(session, JSON.stringify({ ...returning.session, ...answer, expires_at: Math.floor(Date.now() / 1000) + answer.expires_in, user: { ...returning.session.user, ...answer.user } }));
+    fs.writeFileSync(path.join(store, "app_preferences_box.hive"), returning.preferences, { mode: 0o600 });
+    fs.writeFileSync(session, JSON.stringify({ ...returning.session, ...answer, expires_at: Math.floor(Date.now() / 1000) + answer.expires_in, user: { ...returning.session.user, ...answer.user } }), { mode: 0o600 });
   }
 
   /// Starts the app, or restarts it with the edits, on [settings]: on an empty
