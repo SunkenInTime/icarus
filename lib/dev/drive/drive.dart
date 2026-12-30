@@ -573,6 +573,11 @@ Future<void> _checkItems() async {
 }
 
 Future<PageTransitionState> _shot(String path) async {
+  // Someone may have its path, as proof of what the app showed then.
+  if (_host.live && await _host.exists(path)) {
+    throw StateError('$path is there already, and a picture is never replaced: '
+        'use another name');
+  }
   await _frames();
   final transition = appProviderContainer.read(transitionProvider);
   final view = RendererBinding.instance.renderViews.first;
