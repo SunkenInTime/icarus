@@ -46,18 +46,6 @@ final Map<String, _StepHandler> _waitSteps = {
   'waitStill': (c, step, value, nth) async {
     await _waitUntilReady(_notStill, value as num);
   },
-  // Several steps as one, for the way to where the work begins.
-  'all': (c, step, value, nth) async {
-    for (final raw in value as List) {
-      final one = (raw as Map).cast<String, dynamic>();
-      try {
-        await _run(one);
-      } catch (error) {
-        if (one['optional'] == true) continue;
-        throw StateError('${one.keys.first}: $error');
-      }
-    }
-  },
   'waitNoToast': (c, step, value, nth) async {
     await _waitFor(
       () => _countOf((w) => '${w.runtimeType}' == 'ToastHolderWidget') == 0,

@@ -220,6 +220,9 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
       skipped = _said('SKIP', step, from);
     }
   }
+  if (request['opening'] case final List<dynamic> steps) {
+    failed = await _openWith(steps.cast());
+  }
   if (settles) await _settle(const Duration(seconds: 2));
   final shown = switch (request['inspect']) {
     null => null,
@@ -244,6 +247,24 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     'busy': _notStill(),
     'inspect': shown,
   };
+}
+
+/// Takes the launcher's own [steps] to where the work begins, all in one
+/// request. It isn't a step, so nothing anybody records can hide in it. Answers
+/// what went wrong, or null.
+Future<String?> _openWith(List<Map<String, dynamic>> steps) async {
+  for (final step in steps) {
+    try {
+      await _run(step);
+      _log('ok opening ${jsonEncode(step)}');
+    } catch (error) {
+      _log('${step['optional'] == true ? 'SKIP' : 'FAIL'} opening '
+          '${jsonEncode(step)}: $error');
+      if (step['optional'] != true) return '${step.keys.first}: $error';
+    }
+  }
+  await _flush();
+  return null;
 }
 
 /// What [step] does that no player can: it changes something without the

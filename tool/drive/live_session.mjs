@@ -160,7 +160,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       { waitNoToast: 15, optional: true },
       { waitStill: 10 },
     ];
-    const { failed } = await step({ all: opening }, "the way to the library", { ...blind, settle: false });
+    const { failed } = await step(null, "the way to the library", { ...blind, settle: false, opening });
     if (failed !== null) return wrong(failed);
     live.openedAt = size;
     return null;
