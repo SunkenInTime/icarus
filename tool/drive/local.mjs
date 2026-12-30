@@ -56,6 +56,8 @@ const next = path.join(home, "next.json");
 // The server's data and what the app stores. All of it is throwaway, so it
 // stays in memory, where another job's disk work can't hold it up.
 const scratch = `/dev/shm/icarus-drive-local-${createHash("sha256").update(repo).digest("hex").slice(0, 12)}`;
+// Flutter copies the app here for every run and leaves it when it is killed.
+const temporary = path.join(home, "tmp");
 const store = path.join(scratch, "store");
 const session = path.join(scratch, "session.json");
 const bucket = "pictures";
@@ -167,12 +169,19 @@ function stopLeftovers() {
   for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
     try {
       if (!fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`ICARUS_DRIVE_NEXT=${next}`)) continue;
-      process.kill(Number(pid), "SIGKILL");
+      // Killed outright, Xvfb leaves its lock and socket in /tmp.
+      const screen = path.basename(fs.readlinkSync(`/proc/${pid}/exe`)) === "Xvfb";
+      process.kill(Number(pid), screen ? "SIGTERM" : "SIGKILL");
     } catch {
       // Someone else's process, or one that just ended.
     }
   }
-  fs.rmSync(scratch, { recursive: true, force: true });
+  clear();
+}
+
+/// Removes what only a running daemon needs.
+function clear() {
+  for (const folder of [scratch, temporary]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   fs.rmSync(stateFile, { force: true });
 }
 
@@ -221,8 +230,7 @@ async function serve() {
     }
     // It waits for good when something else ended the server.
     await Promise.race([backend?.stop(), sleep(3000)]);
-    fs.rmSync(scratch, { recursive: true, force: true });
-    fs.rmSync(stateFile, { force: true });
+    clear();
     process.exit(0);
   }
   process.on("SIGTERM", stop);
@@ -262,6 +270,8 @@ async function serve() {
   // ---- App ----
 
   function startApp() {
+    fs.rmSync(temporary, { recursive: true, force: true });
+    fs.mkdirSync(temporary, { recursive: true });
     const flutter = flutterCommand(repo);
     const log = fs.createWriteStream(appLog);
     const screen = launch("Xvfb", ["-displayfd", "1", "-screen", "0", "2560x1440x24", "-nolisten", "tcp", "-noreset"]);
@@ -294,8 +304,7 @@ async function serve() {
 
     async function startOn(display) {
       const env = {
-        // The build keeps large files there.
-        TMPDIR: undefined,
+        TMPDIR: temporary,
         // flutter is a bash script, and bash runs this file before any
         // script. An agent's machine can use it to set DISPLAY again.
         BASH_ENV: undefined,

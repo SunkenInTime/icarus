@@ -145,7 +145,8 @@ export function liveSession({ repo, load, builtFrom, newRun, settingsFor, app, w
     await refresh(20_000);
     if (live.stuck !== null) return { problem: `${live.stuck}. No step was taken.`, next: anew };
     const results = [];
-    for (const { step: asked, said } of steps) {
+    for (const { step: asked, said: words } of steps) {
+      const said = wordsFor(asked, words);
       const begun = Date.now();
       const shot = "look" in asked ? shotPath(asked.look) : null;
       const result = await step(shot === null ? asked : { shot }, said);
@@ -247,10 +248,12 @@ function changes(before, now) {
   return changed;
 }
 
-/// [step] as it is shown and kept. What is typed could be a password, so it
-/// is left out.
-export function wordsFor(step) {
-  return JSON.stringify(step, (key, value) => (/^type/i.test(key) ? "…" : value));
+/// [step] as it is shown and kept, in the [words] it was asked in. What is
+/// typed could be a password, so it is left out.
+function wordsFor(step, words = JSON.stringify(step)) {
+  const safe = JSON.stringify(step, (key, value) => (/^type/i.test(key) ? "…" : value));
+  if (safe === JSON.stringify(step)) return words;
+  return /^\w/.test(words) ? `${words.split(" ")[0]} …` : safe;
 }
 
 /// How long [step] may take: longer than any step waits by itself, and what

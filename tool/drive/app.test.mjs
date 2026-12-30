@@ -9,6 +9,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
 test("a password isn't repeated when a step is written wrong", () => {
   for (const words of [
+    ["type", "hunter2", "hunter2"],
     ['{"typeText":hunter2}'],
     ['{"typeText":"hunter2"'],
     ["typeText", "hunter2"],
@@ -16,7 +17,7 @@ test("a password isn't repeated when a step is written wrong", () => {
   ]) {
     const { status, stdout, stderr } = spawnSync(process.execPath, [path.join(repo, "tool/drive/app"), "do", ...words], { encoding: "utf8" });
     assert.equal(status, 2, stderr);
-    assert.match(stdout, /typeText/);
+    assert.match(stdout, /step 1 \(type/);
     assert.doesNotMatch(stdout + stderr, /hunter2/);
   }
 });
@@ -26,7 +27,7 @@ test("a password isn't kept when the app dies before it can refuse", async () =>
   app.flutter = {
     async extension(_, { request }) {
       const { step } = JSON.parse(request);
-      if (step && "typeText" in step) {
+      if (step && "type" in step) {
         app.exited = true;
         return { error: "the app is gone" };
       }
@@ -43,7 +44,7 @@ test("a password isn't kept when the app dies before it can refuse", async () =>
     words: () => "",
   });
   assert.equal((await live.up({})).problem, undefined);
-  const answer = await live.take({ steps: [{ typeText: "hunter2" }] });
-  assert.equal(answer.crash.during, '{"typeText":"…"}');
+  const answer = await live.take({ steps: [{ step: { type: "hunter2" }, said: "type hunter2" }] });
+  assert.equal(answer.crash.during, "type …");
   assert.doesNotMatch(JSON.stringify([answer, live.status()]), /hunter2/);
 });

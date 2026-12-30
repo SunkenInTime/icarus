@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { breaks, wordsFor } from "./live_session.mjs";
+import { breaks } from "./live_session.mjs";
 import { ask, down, repo, sessions, start } from "./local.mjs";
 
 const usage = `
@@ -154,8 +154,7 @@ function parse(args) {
       throw new Refused(unknown, `${which} isn't valid JSON${place ? `, from character ${Number(place[1]) + 1} on` : ""}`, "tool/drive/app --help");
     }
     if (step === null) throw new Refused(unknown, `${which} isn't written the way --help says; a NAME or TEXT with spaces goes in quotes`, "tool/drive/app --help");
-    const typed = wordsFor(step);
-    return { step, said: words[0].startsWith("{") ? quoted(typed) : typed === JSON.stringify(step) ? words.map(quoted).join(" ") : `${words[0]} …` };
+    return { step, said: words.map(quoted).join(" ") };
   });
 }
 
