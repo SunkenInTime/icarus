@@ -7,7 +7,10 @@ final Map<String, _StepHandler> _namedSteps = {
         times: (step['times'] ?? 1) as int);
   },
   'rtap': (c, step, value, nth) async {
-    await _tap(await _reach(value as String), secondary: true);
+    final name = value as String;
+    final at = await _reach(name);
+    _noteNoMenu(name);
+    await _tap(at, secondary: true);
   },
   'hover': (c, step, value, nth) async {
     await _hover(await _reach(value as String));
@@ -30,8 +33,11 @@ final Map<String, _StepHandler> _namedSteps = {
     final name = value as String;
     final seconds = (step['seconds'] ?? 10) as num;
     try {
-      await _waitFor(() => _shows(name), seconds);
+      await _waitFor(() => _sightOf(name) == _Sight.shown, seconds);
     } on TimeoutException {
+      if (_sightOf(name) == _Sight.covered) {
+        throw StateError('$name is there, but covered, after $seconds s');
+      }
       final close = _closeTo(name, _readScreen());
       throw StateError('nothing on screen is called $name after $seconds s'
           '${close.isEmpty ? '' : '; close: ${close.join(' | ')}'}');
@@ -41,9 +47,13 @@ final Map<String, _StepHandler> _namedSteps = {
     final name = value as String;
     final seconds = (step['seconds'] ?? 10) as num;
     try {
-      await _waitFor(() => !_shows(name), seconds);
+      await _waitFor(() => _sightOf(name) == _Sight.away, seconds);
     } on TimeoutException {
-      throw StateError('$name is still on screen after $seconds s');
+      throw StateError(
+        _sightOf(name) == _Sight.covered
+            ? '$name is only covered, not gone, after $seconds s'
+            : '$name is still on screen after $seconds s',
+      );
     }
   },
 };

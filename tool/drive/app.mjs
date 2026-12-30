@@ -227,9 +227,10 @@ async function act(args) {
   if (done.problem) throw new Refused(unusable, done.problem, done.next);
   if (done.results === undefined) return crashed(done.crash);
   tellEach(done.earlier, (error) => `earlier ${breaks(error) ? "error" : "message"} `);
-  for (const { said, failed: why, skipped, errors, shot, busy, changed, ms } of done.results) {
+  for (const { said, failed: why, skipped, notes = [], errors, shot, busy, changed, ms } of done.results) {
     say(`${why !== null ? "FAILED" : skipped ? "skipped" : "ok  "}  ${said}  ${(ms / 1000).toFixed(1)} s`);
     if (why ?? skipped) say(`  ${why ?? skipped}`);
+    for (const note of notes) say(`  note: ${note}`);
     if (shot) say(`  ${shot}`);
     if (changed) tellChanges(changed);
     if (busy) say(`  still moving: ${busy}`);
