@@ -124,8 +124,10 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     lost = null;
     reopening = begin({ account: live.account, size: live.openedAt, fresh: true })
       .then(({ problem, crash }) => {
-        if (live !== null) Object.assign(live, { notice, played });
-        if (problem || crash) lost = `The app didn't open again: ${problem ?? crash.words}`;
+        if (!problem && !crash) return void Object.assign(live, { notice, played });
+        lost = `The app didn't open again: ${problem ?? crash.words}`;
+        // The one from before is still there, and nobody asked for it.
+        if (live !== null) live.broken = lost;
       })
       .catch((error) => (lost = `The app didn't open again: ${error.message}`))
       .finally(() => (reopening = null));
@@ -582,7 +584,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     // What was played last is played again only where a replay left off and
     // nobody did anything since. Anywhere else it could be another task's, and
     // CLEAN would say nothing about this one.
-    const again = live !== null && live.recording === null && live.taken === null ? live.played : null;
+    const again = live !== null && live.crash === null && !app().exited && live.recording === null && live.taken === null ? live.played : null;
     const recording = file ?? live?.recording ?? again;
     const why = !file && again ? "nothing was done since the last replay, so this played its recording again" : null;
     if (!recording) {
