@@ -15,7 +15,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /// The daemon's side of tool/drive/app: one app that stays open and takes
 /// steps, and what went wrong in it since it opened.
-export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, settingsFor, firstUse, freshCopy, newestRecording, app, words }) {
+export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, newRun, settingsFor, firstUse, freshCopy, newestRecording, app, words }) {
   let live = null;
   let keys = null;
   let known = new Set();
@@ -53,6 +53,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     }
     const { login, filled } = fresh ? freshCopy(account) : { login: account };
     const from = firstUse(login) ? "seed" : "used";
+    markMissed();
     const run = newRun(folder);
     live = null;
     const loaded = sources();
@@ -63,7 +64,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       { keep: false },
     );
     if (problem !== null) return { problem: `${problem}\n${words()}`, next: "fix it, then tool/drive/app up" };
-    live = { ...run, account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [] };
+    live = { ...run, account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [] };
     lap("restart");
     const opened = await open(size ?? [1600, 900], filled);
     lap("sign-in");
@@ -104,7 +105,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     return null;
   }
 
-  const unusable = () => ({ problem: live.broken, next: "fix it, then tool/drive/app reload --restart" });
+  const unusable = () => ({ problem: live.broken, next: `fix it, then tool/drive/app ${app().exited ? "up" : "reload --restart"}` });
 
   /// Loads the edits: into the app as it stands, or with a [restart].
   async function reload({ restart }) {
@@ -116,6 +117,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if (rebuild.length > 0) return { refused: `needs a rebuild: ${rebuild.slice(0, 3).join(", ")} changed`, next: "tool/drive/app down, then up. For final proof of a plugin change, delete build/linux/x64/debug in between, or use a new checkout: a build on top of an earlier one can keep the old plugin" };
     await refresh(20_000);
     if (live.stuck !== null) return { problem: live.stuck, next: anew };
+    markMissed();
     const edited = code().edited;
     let deployed;
     try {
@@ -126,6 +128,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     const before = live.errors.length;
     if (!live.broken) {
       const loaded = sources();
+      const text = dartSources();
       app().output = "";
       const loading = app().flutter.restart({ full: false });
       const done = await Promise.race([loading, sleep(180_000)]);
@@ -142,20 +145,25 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       if (result !== 0 && !restart) {
         return { refused: `Flutter can't put this into a running app; it still runs the previous code\n${message}`, next: "tool/drive/app reload --restart" };
       }
-      if (!restart) {
-        const now = dartSources();
-        keys = stableKeys(now);
+      let added = [];
+      if (result === 0) {
+        keys = stableKeys(text);
         live.loaded = loaded;
         live.loadedBy = "reload";
         // What an edit made stays, also when the edit is taken back.
-        const found = [...reloadDoubts(live.atRestart, now, scratch), ...assetDoubts(loaded), ...live.doubts];
-        live.doubts = found.filter(({ file, why }, i) => found.findIndex((one) => one.file === file && one.why === why) === i);
-        for (const [file, text] of now) if (!live.atRestart.has(file)) live.atRestart.set(file, text);
+        const known = live.doubts;
+        const same = (a) => (b) => a.file === b.file && a.why === b.why && a.name === b.name;
+        const found = [...reloadDoubts(live.atRestart, text, scratch), ...reloadDoubts(live.lastLoaded, text, scratch), ...assetDoubts(loaded), ...known];
+        live.doubts = found.filter((doubt, i) => found.findIndex(same(doubt)) === i);
+        added = live.doubts.filter((doubt) => !known.some(same(doubt)));
+        live.lastLoaded = text;
+      }
+      if (!restart) {
         const { failed, busy } = await step(null, "reload", { keys });
         if (live.crash !== null) return { crash: live.crash };
         if (failed) return { problem: failed, next: anew };
         if (live.taken !== null) record({ note: "reload" });
-        return { edited, deployed, busy, ...reloaded(before) };
+        return { edited, deployed, busy, added, ...reloaded(before) };
       }
     }
     return { edited, deployed, ...(await startAgain(before)) };
@@ -188,6 +196,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
   }
 
   async function restarted(before, size) {
+    markMissed();
     const loaded = sources();
     const atRestart = dartSources();
     live.restarts++;
@@ -198,7 +207,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       return unusable();
     }
     keys = stableKeys(atRestart);
-    Object.assign(live, { loaded, loadedAtRestart: loaded, atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined, recording: null, taken: null, from: "restart" });
+    Object.assign(live, { loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined, recording: null, taken: null, from: "restart" });
     const opened = await open(size);
     if (opened !== null) {
       live.broken = `The last restart failed. ${opened.problem}`;
@@ -295,7 +304,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     live.screen = answer.inspect;
     const { v, ...screen } = answer.inspect;
     const untold = live.errors.length - live.told;
-    return { v, code: { loadedBy: live.loadedBy, ...code() }, ...screen, errors: live.errors, untold };
+    return { v, code: code(), ...screen, errors: live.errors, untold };
   }
 
   /// Takes [steps] in order. Stops at the first that fails or breaks
@@ -434,7 +443,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
 
   function code() {
     const edited = [...new Set([...changed(app().builtFrom, builtFrom()), ...changed(live.loaded, sources())])];
-    return { state: edited.length > 0 ? "edited" : live.doubts.length > 0 ? "doubtful" : "current", edited, doubts: live.doubts };
+    return { state: edited.length > 0 ? "edited" : live.doubts.length > 0 ? "doubtful" : "current", edited, doubts: live.doubts, loadedBy: live.loadedBy };
   }
 
   const changed = (before, now) => [...new Set([...now.keys(), ...before.keys()])].filter((name) => now.get(name) !== before.get(name));

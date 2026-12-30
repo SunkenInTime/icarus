@@ -66,7 +66,10 @@ touches a strategy, open it: the line then ends
 - **Believe the warnings.** A picture named `OLD-CODE` or `DOUBTFUL` may not
   show all of your edit. After a reload, what had already run hasn't run again:
   a provider's `build`, `initState`, the first value of a global, or a helper
-  those called. For an edit outside a widget it often can't be told. After a
+  those called. Neither does a function an open dialog is using: close it and
+  open it again. The check reads the source by its names and indents, so it
+  can't find everything, such as an import switched to another file or an edited
+  translation already copied: **only a restart or a replay is proof.** After a
   plugin or native change, `reload` asks for a new build. For final proof of a
   plugin change, delete `build/linux/x64/debug` first or use a new checkout,
   because a build on top of an earlier one can keep the old plugin.

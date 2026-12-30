@@ -100,7 +100,7 @@ async function up(args) {
   if (now.crash) return crashed(now.crash);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (now.native) say(now.native);
-  say(`up  signed in as ${now.account}  ${now.size.join("x")}${now.code.state === "current" ? "  code current" : ""}`);
+  say(`up  signed in as ${now.account}  ${now.size.join("x")}${now.code.state === "current" ? `  ${codeFound(now.code)}` : ""}`);
   if (now.code.state !== "current") tellCode(now.code);
   tellErrors(now);
   return worked;
@@ -292,7 +292,7 @@ async function inspect(args) {
     return worked;
   }
   const { window, screen, sync, tool, selection, items, messages, errors, controls } = now;
-  if (now.code.state === "current") say("code     current");
+  if (now.code.state === "current") say(`code     ${codeFound(now.code)}`);
   else tellCode(now.code);
   say(`window   ${window.w}x${window.h}  ${window.still ? "still" : `moving: ${window.busy}`}`);
   const { strategy } = screen;
@@ -354,27 +354,34 @@ async function reload(args) {
   if (now.refused) throw new Refused(failed, now.refused, now.next);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (restart) say("restarted  back at the library, running everything on disk");
-  else say(`reloaded  ${now.edited.length === 0 ? "nothing had changed" : `${now.edited.length} file${now.edited.length === 1 ? "" : "s"}`}`);
+  else say(`reloaded  ${now.edited.length === 0 ? "nothing had changed" : `${now.edited.length} file${now.edited.length === 1 ? "" : "s"}`}${now.code.state === "current" ? ", no doubt found" : ""}`);
   if (now.deployed) say("also deployed convex/ to the local server");
-  if (now.code.state !== "current") tellCode(now.code);
+  if (now.code.state !== "current") tellCode(now.code, now.added);
   if (now.busy) say(`still moving: ${now.busy}`);
   tellEach(now.earlier, (error) => `earlier ${breaks(error) ? "error" : "message"} `);
   tellEach(now.fresh, (error) => `new ${breaks(error) ? "error" : "message"} `);
   return now.fresh.some(breaks) ? failed : worked;
 }
 
-/// Says that what is on screen may not be the code on disk.
-function tellCode(code) {
+/// A reload can keep old behavior in ways nobody finds by reading the source,
+/// so only a start or restart is called current.
+const codeFound = ({ loadedBy }) => (loadedBy === "reload" ? "edits loaded, no doubt found" : "code current");
+
+/// Says that what is on screen may not be the code on disk. [doubts] are the
+/// ones to explain; without any, it takes one line.
+function tellCode(code, doubts = []) {
   if (code.state === "edited") {
     const more = code.edited.length > 3 ? ` and ${code.edited.length - 3} more` : "";
     say(`CODE OLDER THAN YOUR EDITS  ${code.edited.slice(0, 3).join(", ")}${more}`);
     return say("next: tool/drive/app reload");
   }
-  const unknown = code.doubts.every(({ why }) => why.startsWith("outside"));
-  say(unknown ? "LOADED, BUT NOT ALL OF IT MAY HAVE RUN AGAIN. If the old behavior still shows, this is why:" : "SOME OF YOUR EDIT IS NOT RUNNING. What you see there may be the old behavior:");
-  for (const { file, line, why } of code.doubts.slice(0, 5)) say(`  ${file}:${line}  ${why}`);
-  if (code.doubts.length > 5) say(`  and ${code.doubts.length - 5} more`);
-  say("next: tool/drive/app reload --restart");
+  if (doubts.length === 0) return say(`code doubtful (${code.doubts.length}), reload --restart clears it`);
+  const unknown = doubts.every(({ why }) => why.startsWith("outside"));
+  say(unknown ? "LOADED, BUT NOT ALL OF IT MAY HAVE RUN AGAIN. If the old behavior still shows, this is why:" : "SOME OF YOUR EDIT MAY NOT BE RUNNING. What you see there may be the old behavior:");
+  for (const { file, line, why } of doubts.slice(0, 5)) say(`  ${file}:${line}  ${why}`);
+  if (doubts.length > 5) say(`  and ${doubts.length - 5} more`);
+  if (doubts.some(({ why }) => why.startsWith("in a function that something open"))) say("If it is a dialog, menu or page that is open: close it and open it again to see the edit.");
+  say("Fine for looking around. Before a picture is proof: tool/drive/app reload --restart, about 10 seconds.");
 }
 
 function crashed({ during, words }) {
@@ -413,8 +420,8 @@ async function status(args) {
     if (args[0] === "--all") continue;
     if (live.stuck) say(live.stuck);
     if (live.broken) say(live.broken);
-    else if (live.code.state === "current") say("code current");
-    else tellCode(live.code);
+    else if (live.code.state === "current") say(codeFound(live.code));
+    else tellCode(live.code, live.code.doubts);
     say(`screen ${live.display}, for looking only: input goes through do`);
     tellErrors(live);
     say(`shots  ${live.out}`);

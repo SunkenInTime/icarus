@@ -359,16 +359,43 @@ async function serve() {
         { env },
       );
       instance.process = child;
+      const began = Date.now();
       instance.flutter = followFlutter(child, {
         onText: text,
-        onStarted: () => native.started?.().catch((error) => console.error("native build not stored:", error)),
+        onStarted: () => (instance.loading = [began, Date.now()]) && native.started?.().catch((error) => console.error("native build not stored:", error)),
         onStop: () => {
           try {
             process.kill(-child.pid, "SIGTERM");
           } catch {}
         },
       });
+      const { restart } = instance.flutter;
+      instance.flutter.restart = async (options) => {
+        const began = Date.now();
+        const done = await restart(options);
+        instance.loading = [instance.loading?.[0] ?? began, Date.now()];
+        return done;
+      };
       child.once("exit", ended);
+    }
+  }
+
+  /// Marks what was saved during the last loads as saved now. Flutter looks for
+  /// changed files and notes the time only after that, so it would never load
+  /// one saved in between.
+  function markMissed() {
+    const [from, to] = app?.loading ?? [];
+    if (from === undefined) return;
+    app.loading = undefined;
+    const now = new Date();
+    for (const folder of ["lib", "third_party/convex_flutter/lib", ...fs.readdirSync(path.join(repo, "packages")).map((name) => `packages/${name}/lib`)]) {
+      if (!fs.existsSync(path.join(repo, folder))) continue;
+      for (const entry of fs.readdirSync(path.join(repo, folder), { recursive: true, withFileTypes: true })) {
+        const file = path.join(entry.parentPath, entry.name);
+        const saved = entry.isFile() && file.endsWith(".dart") ? fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs : undefined;
+        // Marking one too many only compiles it again.
+        if (saved >= from - 1000 && saved <= to) fs.utimesSync(file, now, now);
+      }
     }
   }
 
@@ -467,7 +494,7 @@ async function serve() {
     return found.map((file) => [fs.statSync(file).mtimeMs, file]).sort(([a], [b]) => b - a)[0]?.[1] ?? null;
   }
 
-  const live = liveSession({ repo, scratch, load, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, app: () => app, words: () => appWords(app.output) });
+  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();
@@ -476,6 +503,7 @@ async function serve() {
     const { id, out, log } = newRun();
     firstUse(account);
     const settings = { ...settingsFor({ id, out, log, account }), ICARUS_DRIVE_SCRIPT: script };
+    markMissed();
     let { problem, native } = await load(settings, { keep, lap });
     const deadline = Date.now() + timeout * 1000;
     const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : []);
