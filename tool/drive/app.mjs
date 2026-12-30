@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { present } from "./pictures.mjs";
+import { makeFilm, present } from "./pictures.mjs";
 import { breaks } from "./live_session.mjs";
 import { ask, down, repo, sessions, start } from "./local.mjs";
 
@@ -181,22 +181,26 @@ async function replay(args) {
   return clean ? worked : failed;
 }
 
-/// Makes the pictures for a pull request, and says where they are.
-function tellPictures({ shots, edited, filmed, out }, clean) {
-  if (shots.length === 0) return say("  no pictures: no step is a look");
-  if (!edited) return say("  no before and after: the code is still main's");
-  try {
-    const { pairs, same, alone, film, markdown } = present({ out, looks: shots, filmed, verdict: clean ? "CLEAN" : "PROBLEMS" });
-    say("pictures for the pull request:");
-    for (const { file } of pairs) say(`  changed    ${file}`);
-    for (const { name, ages } of same) say(`  unchanged  ${name}${ages ? ', apart from how long ago it says something was' : ""}`);
-    for (const { name, why } of alone) say(`  NO BEFORE  ${name}: ${why}`);
-    if (film) say(`  film       ${film}`);
-    else if (filmed) say(`  no film: ${filmed.problem}`);
-    say(`  paste      ${markdown}`);
-  } catch (error) {
-    say(`  no pictures: ${error.message}`);
+/// Makes the pictures for a pull request, and says where they are. Whatever
+/// goes wrong here, the verdict stands.
+function tellPictures({ shots, withMain, filmed, out }, clean) {
+  const film = filmed ? makeFilm(filmed, out) : null;
+  if (shots.length === 0) say("  no pictures: no step is a look");
+  else if (withMain.problem) say(`  no before and after: ${withMain.problem}`);
+  else if (!withMain.edited) say("  no before and after: the code is still main's");
+  else {
+    try {
+      const { pairs, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS" });
+      say("pictures for the pull request:");
+      for (const { file, notes } of pairs) for (const words of [`  changed    ${file}`, ...notes.map((note) => `    ${note}`)]) say(words);
+      for (const { name, ages } of same) say(`  unchanged  ${name}${ages ? ", apart from how long ago it says something was" : ""}`);
+      for (const { name, why } of alone) say(`  NO BEFORE  ${name}: ${why}`);
+      say(`  paste      ${markdown}`);
+    } catch (error) {
+      say(`  no pictures: ${error.message}`);
+    }
   }
+  if (film) say(film.file ? `  film       ${film.file}` : `  no film: ${film.problem}`);
 }
 
 /// Each session holds about 3.5 GB.

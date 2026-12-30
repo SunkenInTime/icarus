@@ -16,10 +16,12 @@ export function film({ display, x, y, width, height, file }) {
     ["-hide_banner", "-y", "-f", "x11grab", "-draw_mouse", "0", "-framerate", String(rate), "-video_size", `${even(width)}x${even(height)}`, "-i", `${display}+${x},${y}`, "-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", file],
     { stdio: ["pipe", "ignore", "pipe"] },
   );
+  // Without this, telling one that never started to stop would throw.
+  camera.stdin.on("error", () => {});
   let said = "";
   camera.stderr.on("data", (chunk) => (said += chunk));
   const ended = new Promise((resolve) => {
-    camera.once("error", (error) => resolve(error.message));
+    camera.once("error", (error) => resolve(error.code === "ENOENT" ? missing("ffmpeg") : error.message));
     camera.once("exit", (code) => resolve(code === 0 ? null : said.slice(-300)));
   });
   return {
@@ -70,10 +72,12 @@ export function develop({ file, began, track, gif }) {
   return { seconds: seconds / speed, speed };
 }
 
+const missing = (program) => `This needs ${program}. Install it with: sudo apt-get install -y imagemagick ffmpeg`;
+
 /// Runs a program and answers what it printed.
 export function run(program, args, options = {}) {
   const { status, stdout, stderr, error } = spawnSync(program, args, { encoding: "utf8", maxBuffer: 1 << 26, ...options });
-  if (error?.code === "ENOENT") throw new Error(`This needs ${program}. Install it with: sudo apt-get install -y imagemagick ffmpeg`);
+  if (error?.code === "ENOENT") throw new Error(missing(program));
   if (status !== 0) throw new Error(`${program} ${args[0]} failed: ${(stderr || String(error)).slice(-600)}`);
   return stdout;
 }

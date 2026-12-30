@@ -7,23 +7,24 @@ import path from "node:path";
 import { develop, run } from "./film.mjs";
 
 /// What players get to see, or what it is built from.
-const shipped = ["lib", "assets", "shaders", "convex", "packages", "third_party", "linux", "native", "pubspec.yaml", "pubspec.lock", "l10n.yaml", ":(exclude)lib/dev"];
+const shipped = ["lib", "assets", "shaders", "convex", "packages", "third_party", "linux", "native", "pubspec.yaml", "pubspec.lock", "pubspec_overrides.yaml", ".fvmrc", "l10n.yaml", ":(exclude)lib/dev"];
 
 /// How the files of [repo] compare with where its branch left main: { base,
 /// changed }, or { problem } when that can't be told.
 export function comparedWithMain(repo) {
   const git = (...args) => spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 1 << 26 });
   const base = git("merge-base", "HEAD", "origin/main");
-  if (base.status !== 0) return { problem: "it can't be told where this branch left main" };
+  if (base.status !== 0) return { problem: "it can't be told where this branch left main; git fetch origin main" };
   const [edited, added] = [git("diff", "--name-only", base.stdout.trim(), "--", ...shipped), git("ls-files", "--others", "--exclude-standard", "--", ...shipped)];
   if (edited.status !== 0 || added.status !== 0) return { problem: "git couldn't compare the files with main" };
   return { base: base.stdout.trim(), changed: `${edited.stdout}${added.stdout}`.split("\n").filter(Boolean) };
 }
 
-/// Pairs each of [looks], { name, file, before, of, ages, wasAges, notBefore,
-/// exploring }, with what it showed on the old code, and writes the pictures, the film and
-/// the Markdown to [out].
-export function present({ out, looks, filmed, verdict }) {
+/// Pairs each of [looks], { name, file, before, of, ages, wasAges, passing,
+/// wasPassing, notBefore, exploring, stepsEdited }, with what it showed on the
+/// old code, and writes the pictures and the Markdown, with the [film] when
+/// there is one, to [out].
+export function present({ out, looks, film, verdict }) {
   const [pairs, same, without] = [[], [], []];
   for (const look of looks) {
     if (look.before === undefined || !fs.existsSync(look.before)) {
@@ -42,17 +43,36 @@ export function present({ out, looks, filmed, verdict }) {
     }
     const file = path.join(out, `pair-${pairs.length + 1}-${look.name}.png`);
     join(look.before, look.file, change, file);
-    pairs.push({ name: look.name, file });
+    pairs.push({ name: look.name, file, notes: doubtsAbout(look) });
   }
   // A look again after the edit has its before in the first of that name.
   const alone = without.filter(({ name, exploring }) => !exploring || ![...pairs, ...same].some((one) => one.name === name));
-  let film = null;
-  if (filmed && !filmed.problem) {
-    film = path.join(out, "replay.gif");
-    develop({ ...filmed, gif: film });
-  }
   const base = looks.find(({ of }) => of)?.of;
-  return { pairs, same, alone, film, markdown: markdown({ out, base, pairs, same, alone, film, verdict }) };
+  return { pairs, same, alone, markdown: markdown({ out, base, pairs, same, alone, film, verdict }) };
+}
+
+/// Makes the GIF of what was [filmed] in [out]. Answers { file } or { problem }.
+export function makeFilm(filmed, out) {
+  if (filmed.problem) return { problem: filmed.problem };
+  const file = path.join(out, "replay.gif");
+  try {
+    develop({ ...filmed, gif: file });
+    return { file };
+  } catch (error) {
+    return { problem: error.message };
+  }
+}
+
+/// What besides the edit can make a pair differ.
+function doubtsAbout({ passing, wasPassing, stepsEdited }) {
+  const only = (some, others) => some.filter((one) => !others.includes(one)).join(" and ");
+  const [was, is] = passing && wasPassing ? [only(wasPassing, passing), only(passing, wasPassing)] : ["", ""];
+  const notes = [];
+  if (!passing || !wasPassing) notes.push("It isn't known whether a message or tooltip was showing in one of them.");
+  if (was) notes.push(`Only Before has ${was}. That can be the edit, or only when it was taken.`);
+  if (is) notes.push(`Only After has ${is}. That can be the edit, or only when it was taken.`);
+  if (stepsEdited) notes.push("The steps before it were edited by hand after the before picture was taken.");
+  return notes;
 }
 
 /// The rectangle in which a look differs from the old one, or null. How long
@@ -112,7 +132,7 @@ function join(before, after, { x, y, width, height }, to) {
 
 function markdown({ out, base, pairs, same, alone, film, verdict }) {
   const lines = [];
-  for (const { name, file } of pairs) lines.push(`![Before and after: ${name}](${file})`, "");
+  for (const { name, file, notes } of pairs) lines.push(`![Before and after: ${name}](${file})`, "", ...notes.flatMap((note) => [note, ""]));
   if (film) lines.push(`![The steps in the app](${film})`, "");
   if (same.length > 0) lines.push(`Unchanged: ${same.map(({ name }) => `\`${name}\``).join(", ")}.`, "");
   for (const { name, file, why } of alone) lines.push(`![After: ${name}](${file})`, "", `No before picture of \`${name}\`: ${why}.`, "");

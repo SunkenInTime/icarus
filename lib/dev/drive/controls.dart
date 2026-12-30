@@ -70,6 +70,7 @@ final class _Screen {
 
   /// Tooltips showing now. One goes when the mouse leaves what it is about.
   final tooltips = <Rect>[];
+  final tooltipWords = <String>[];
   var items = <_Item>[];
   String route = 'unknown';
   String? page;
@@ -234,6 +235,8 @@ _Screen _readScreen() {
           }
           if (_boxOf(element) case final box?) {
             screen.tooltips.add(_rectOf(box).inflate(12));
+            screen.tooltipWords
+                .add((element.widget as RichText).text.toPlainText());
           }
         }
 

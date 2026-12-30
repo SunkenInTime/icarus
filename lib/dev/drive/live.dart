@@ -93,6 +93,48 @@ List<List<Object?>> _agesOnScreen() {
   return found;
 }
 
+/// What is on screen for only a while, or only after one. A person pauses
+/// between steps and a replay doesn't, so two looks can differ by it alone.
+List<String> _passing() {
+  final screen = _readScreen();
+  final c = appProviderContainer;
+  return [
+    for (final words in screen.messages) 'the message "$words"',
+    for (final words in screen.tooltipWords) 'the tooltip "$words"',
+    for (final scope in screen.scopes) 'an open $scope',
+    if (screen.route == 'editor' &&
+        !_syncMayBeOld &&
+        c.exists(cloudSyncStatusProvider))
+      'the sync status "${c.read(cloudSyncStatusProvider).name}"',
+  ]..sort();
+}
+
+/// Set while a look is taken: its picture is compared with another one later.
+var _looking = false;
+Map<String, Object?>? _look;
+
+/// What to know about the frame a look is taken of. A look that can't be read
+/// is still a picture.
+Map<String, Object?>? _lookNow() {
+  try {
+    return {'ages': _agesOnScreen(), 'passing': _passing()};
+  } catch (error) {
+    _log('LOOK not read: ${_lines('$error', 1, '')}');
+    return null;
+  }
+}
+
+/// Waits until what passes is as it was in [before], for as long as a message
+/// stays.
+Future<void> _waitUntilPassed(List<String> before) async {
+  final waited = Stopwatch()..start();
+  while (waited.elapsed < const Duration(seconds: 4) &&
+      !listEquals(_passing(), before)) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  await _settle(const Duration(seconds: 2));
+}
+
 /// The log lines already told to the launcher.
 var _told = 0;
 
@@ -123,6 +165,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   String? failed;
   String? skipped;
   var settles = request['settle'] == true;
+  _look = null;
   if (request['step'] case final Map<String, dynamic> step) {
     _notes.clear();
     failed = _refusal(step);
@@ -135,7 +178,15 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
         _notes.add('this step jumps the mouse; tap, hover and drag move it as '
             'a hand does');
       }
-      await _take(step);
+      if (request['passing'] case final List<dynamic> before) {
+        await _waitUntilPassed(before.cast<String>());
+      }
+      _looking = request['look'] == true;
+      try {
+        await _take(step);
+      } finally {
+        _looking = false;
+      }
       failed = _said('FAIL', step, from);
       skipped = _said('SKIP', step, from);
     }
@@ -158,7 +209,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     'notes': [..._notes],
     if (request['steps'] == true) 'steps': [..._stepHandlers.keys],
     'size': [size.width.round(), size.height.round()],
-    if (request['ages'] == true) 'ages': _agesOnScreen(),
+    if (_look case final look?) 'look': look,
     'earlier': earlier,
     'errors': _untold(),
     'busy': _notStill(),
