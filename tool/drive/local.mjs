@@ -14,7 +14,7 @@ import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_aut
 import { followFlutter } from "./flutter_machine.mjs";
 import { flutterCommand } from "./flutter_sdk.mjs";
 import { liveSession } from "./live_session.mjs";
-import { nativeBuild } from "./native_build.mjs";
+import { nativeBuild, nativeSources } from "./native_build.mjs";
 
 const usage = `
 Runs Icarus signed in to a throwaway server on this machine (Linux only). It
@@ -56,6 +56,8 @@ const next = path.join(home, "next.json");
 // The server's data and what the app stores. All of it is throwaway, so it
 // stays in memory, where another job's disk work can't hold it up.
 const scratch = `/dev/shm/icarus-drive-local-${createHash("sha256").update(repo).digest("hex").slice(0, 12)}`;
+// Flutter copies the app here for every run and leaves it when it is killed.
+const temporary = path.join(home, "tmp");
 const store = path.join(scratch, "store");
 const session = path.join(scratch, "session.json");
 const bucket = "pictures";
@@ -73,7 +75,8 @@ function readState(checkout = repo) {
 }
 
 /// Asks the daemon running in [checkout]; null when there is none. A refusal
-/// is thrown, with the answer's status.
+/// is thrown, with the answer's status. One that doesn't know the secret
+/// belongs to another checkout, and got the port after this one's was killed.
 export async function ask(what, body = {}, checkout = repo) {
   const state = readState(checkout);
   if (state === null) return null;
@@ -83,7 +86,7 @@ export async function ask(what, body = {}, checkout = repo) {
       (response) => {
         let text = "";
         response.on("data", (chunk) => (text += chunk));
-        response.on("end", () => (response.statusCode === 200 ? resolve(JSON.parse(text)) : reject(Object.assign(new Error(JSON.parse(text)), { status: response.statusCode }))));
+        response.on("end", () => (response.statusCode === 200 ? resolve(JSON.parse(text)) : response.statusCode === 403 ? resolve(null) : reject(Object.assign(new Error(JSON.parse(text)), { status: response.statusCode }))));
       },
     );
     request.on("error", (error) => (error.code === "ECONNREFUSED" ? resolve(null) : reject(error)));
@@ -166,12 +169,19 @@ function stopLeftovers() {
   for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
     try {
       if (!fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`ICARUS_DRIVE_NEXT=${next}`)) continue;
-      process.kill(Number(pid), "SIGKILL");
+      // Killed outright, Xvfb leaves its lock and socket in /tmp.
+      const screen = path.basename(fs.readlinkSync(`/proc/${pid}/exe`)) === "Xvfb";
+      process.kill(Number(pid), screen ? "SIGTERM" : "SIGKILL");
     } catch {
       // Someone else's process, or one that just ended.
     }
   }
-  fs.rmSync(scratch, { recursive: true, force: true });
+  clear();
+}
+
+/// Removes what only a running daemon needs.
+function clear() {
+  for (const folder of [scratch, temporary]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   fs.rmSync(stateFile, { force: true });
 }
 
@@ -218,10 +228,9 @@ async function serve() {
         process.kill(-child.pid, "SIGKILL");
       } catch {}
     }
-    // It waits for the server to end, for good if something else ended it.
+    // It waits for good when something else ended the server.
     await Promise.race([backend?.stop(), sleep(3000)]);
-    fs.rmSync(scratch, { recursive: true, force: true });
-    fs.rmSync(stateFile, { force: true });
+    clear();
     process.exit(0);
   }
   process.on("SIGTERM", stop);
@@ -261,6 +270,8 @@ async function serve() {
   // ---- App ----
 
   function startApp() {
+    fs.rmSync(temporary, { recursive: true, force: true });
+    fs.mkdirSync(temporary, { recursive: true });
     const flutter = flutterCommand(repo);
     const log = fs.createWriteStream(appLog);
     const screen = launch("Xvfb", ["-displayfd", "1", "-screen", "0", "2560x1440x24", "-nolisten", "tcp", "-noreset"]);
@@ -293,8 +304,7 @@ async function serve() {
 
     async function startOn(display) {
       const env = {
-        // The build keeps large files there.
-        TMPDIR: undefined,
+        TMPDIR: temporary,
         // flutter is a bash script, and bash runs this file before any
         // script. An agent's machine can use it to set DISPLAY again.
         BASH_ENV: undefined,
@@ -328,6 +338,7 @@ async function serve() {
         });
       const native = await nativeBuild({ repo, home, flutter, defines, run });
       if (native === null) return ended();
+      instance.builtFrom = builtFrom();
       instance.native = native.said;
       instance.display = display;
       const child = launch(
@@ -356,6 +367,11 @@ async function serve() {
       });
       child.once("exit", ended);
     }
+  }
+
+  /// What the files hold that only a new build picks up.
+  function builtFrom() {
+    return nativeSources(repo, ["pubspec.yaml"]);
   }
 
   /// Starts the app, or restarts it with the edits, on [settings]. Answers
@@ -391,6 +407,7 @@ async function serve() {
             ? "Your edit doesn't compile:"
             : `Flutter couldn't restart the app: ${restarted.message}`;
       } else if (app.exited) problem = "The app stopped:";
+      else if (!cold && Date.now() - loading > 180_000) problem = "The app isn't answering; down, then start again:";
       await sleep(50);
     }
     if (problem === null) lap(cold ? "app start" : "reload", loading);
@@ -416,7 +433,7 @@ async function serve() {
     return { id, out, log: path.join(out, "main.log") };
   }
 
-  const live = liveSession({ repo, scratch, load, deploy: () => deployIfChanged(), newRun, settingsFor, app: () => app, words: () => appWords(app.output) });
+  const live = liveSession({ repo, scratch, load, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();
@@ -472,6 +489,7 @@ async function serve() {
         const what = url.pathname.slice("/control/".length);
         if (what !== "status") lastUse = Date.now();
         if (what === "status") {
+          const { tell } = JSON.parse(body);
           if (busy === null) await live.refresh();
           return reply(200, {
             up: true,
@@ -480,7 +498,7 @@ async function serve() {
             busy: busy !== null,
             running: busy,
             idleSeconds: Math.round((Date.now() - lastUse) / 1000),
-            live: live.status(),
+            live: live.status(tell === true && busy === null),
             convexDeployed: deployed === fingerprint(path.join(repo, "convex")) ? "current" : "older than convex/; the next run deploys it",
             lastRun,
             logs: { app: appLog, server: daemonLog },
