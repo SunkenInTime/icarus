@@ -164,7 +164,8 @@ const _whySyncMayBeOld = 'an error at sign-in can leave the status as it was; '
 
 bool _settled() {
   final c = appProviderContainer;
-  return !_syncMayBeOld &&
+  // A script waits as it always has: it may not open a strategy after this.
+  return !(_host.live && _syncMayBeOld) &&
       c.read(cloudMediaUploadQueueProvider).jobs.isEmpty &&
       c.read(cloudSyncStatusProvider) == CloudSyncStatus.synced;
 }

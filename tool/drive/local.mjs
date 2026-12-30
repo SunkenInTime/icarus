@@ -216,7 +216,9 @@ async function serve() {
     return child;
   }
 
+  let stopping = false;
   async function stop() {
+    stopping = true;
     for (const child of children) {
       try {
         process.kill(-child.pid, "SIGTERM");
@@ -290,6 +292,7 @@ async function serve() {
     };
     const ended = () => {
       instance.exited = true;
+      if (!stopping) live.ended();
       try {
         process.kill(-screen.pid, "SIGTERM");
       } catch {}

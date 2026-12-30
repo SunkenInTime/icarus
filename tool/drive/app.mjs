@@ -154,7 +154,7 @@ async function replay(args) {
   if (now.refused) throw new Refused(failed, now.refused, now.next);
   if (now.crash && now.wrong === undefined) return crashed(now.crash);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
-  const { clean, compared = [], unjudged, played, steps, seen, wrong, failedThen } = now;
+  const { clean, compared = [], unjudged, played, steps, seen, wrong, leftOut } = now;
   const verdicts = compared.filter(({ pages }) => pages !== null);
   const none = compared.length === 0 ? ": none was opened" : "";
   if (!clean) say("PROBLEMS");
@@ -165,7 +165,9 @@ async function replay(args) {
   const count = (n, one, many) => (n === 0 ? `no ${many}` : n === 1 ? `1 ${one}` : `${n} ${many}`);
   say(`  ${played} of ${steps} steps from a new account, ${count(seen.setup, "set-up step", "set-up steps")}, ${count(seen.jump, "jump", "jumps")}`);
   if (unjudged > 0) say(`  ${count(unjudged, "page was", "pages were")} never compared with the server`);
-  if (failedThen > 0) say(`  ${count(failedThen, "step", "steps")} failed while recording, and ${failedThen === 1 ? "isn't" : "aren't"} repeated`);
+  const uncompared = compared.filter(({ pages }) => pages === null);
+  if (uncompared.length > 0) say(`  not compared with the server: ${uncompared.map(({ name }) => quoted(name)).join(", ")}`);
+  if (leftOut > 0) say(`  ${count(leftOut, "step", "steps")} failed or ${leftOut === 1 ? "was" : "were"} skipped while recording, and ${leftOut === 1 ? "isn't" : "aren't"} repeated`);
   if (now.from !== "seed") say(`  ${{ here: "the recording began in the middle of a session", used: "the recording began in a library that had been used before", restart: "the recording began after a restart", replay: "the recording began after a replay" }[now.from] ?? "it isn't known what the recording began from"}; earlier changes are not in it`);
   for (const { file } of now.shots) say(`  shot       ${file}`);
   say(`  recording  ${now.recording}`);

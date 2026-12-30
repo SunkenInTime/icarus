@@ -15,6 +15,12 @@ const blind = { inspect: undefined };
 
 const sleep = (ms, value) => new Promise((resolve) => setTimeout(resolve, ms, value));
 
+/// A line in a recording that only tells something. A step can have a note too.
+const onlyNote = (entry) => Object.keys(entry).length === 1 && "note" in entry;
+
+/// [entry] as the app takes it, without someone's note.
+const withoutNote = ({ note, ...step }) => (Object.keys(step).length === 0 ? { note } : step);
+
 /// The daemon's side of tool/drive/app: one app that stays open and takes
 /// steps, and what went wrong in it since it opened.
 export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, newRun, settingsFor, firstUse, freshCopy, newestRecording, app, words }) {
@@ -69,7 +75,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     if (problem !== null) return { problem: `${problem}\n${words()}`, next: "fix it, then tool/drive/app up" };
     live = { ...run, old: stillAs(loaded, old), account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [] };
     lap("restart");
-    const opened = await open(size ?? [1600, 900], filled);
+    const opened = await open(size ?? [1600, 900], filled).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
     lap("sign-in");
     if (opened === null) return { native, ...status() };
     live = null;
@@ -199,7 +205,9 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     return why ? { problem: live.stuck ?? `The library couldn't be closed, so the app wasn't restarted: ${why}`, next: anew } : null;
   }
 
-  async function restarted(before, size) {
+  /// Its shots and logs go to the folder [out], or stay where they were.
+  async function restarted(before, size, out = live.out) {
+    live.out = out;
     markMissed();
     const loaded = sources();
     const atRestart = dartSources();
@@ -323,14 +331,19 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     await refresh(20_000);
     if (live.stuck !== null) return { problem: `${live.stuck}. No step was taken.`, next: anew };
     const results = [];
-    for (const { step: asked, said: words } of steps) {
+    for (const { step: noted, said: words } of steps) {
+      const asked = withoutNote(noted);
       const said = wordsFor(asked, words);
       const begun = Date.now();
       const shot = "look" in asked ? shotPath(asked.look) : null;
+      live.stepping = true;
       const result = await step(shot === null ? asked : { shot }, said, shot === null ? {} : { ages: true });
+      live.stepping = false;
       if (result.unsure) record({ unknown: said, why: result.failed });
       else if (result.failed !== null) record({ note: `failed, and isn't repeated: ${said}` });
-      else if (!result.skipped) record(shot === null ? asked : { ...asked, ...asBefore(shot, result.ages) });
+      else if (result.skipped) record({ note: `skipped, and isn't repeated: ${said}` });
+      else record(shot === null ? noted : { ...noted, ...asBefore(shot, result.ages) });
+      if (!result.unsure && app().exited) ended();
       results.push({ said, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
       if (result.failed !== null || result.errors.some(breaks)) break;
     }
@@ -353,6 +366,11 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     if (problem) return { notBefore: problem };
     if (edits.length > 0) return { notBefore: `the app already ran code that differs from main when it was taken, in ${edits[0]}${edits.length > 1 ? ` and ${edits.length - 1} more` : ""}` };
     return { before: shot, of: base, ages };
+  }
+
+  /// The app stopped and nobody asked it to. During a step, the step says so.
+  function ended() {
+    if (live !== null && live.taken !== null && !live.stepping) record({ unknown: "the app stopped by itself" });
   }
 
   /// Adds [entry] to the recording of what was done since the last start. A
@@ -398,14 +416,15 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const begun = await begin({ account: asked.account, size: asked.size, fresh: true, folder: "-replay", lap });
     if (begun.problem || begun.crash) return begun;
     Object.assign(live, { recording, from: "replay" });
-    const steps = asked.steps.filter((entry) => !("note" in entry));
+    const steps = asked.steps.filter((entry) => !onlyNote(entry)).map(withoutNote);
     const wrong = [];
     const seen = { setup: 0, jump: 0 };
     let played = 0;
     const camera = filmed && steps.length > 0 ? await startFilm() : null;
     for (const entry of steps) {
       if ("unknown" in entry) {
-        wrong.push(`step ${played + 1} can't be repeated, because it isn't known how it went: ${entry.unknown} (${entry.why})`);
+        if (entry.why) wrong.push(`step ${played + 1} can't be repeated, because it isn't known how it went: ${entry.unknown} (${entry.why})`);
+        else wrong.push(`${entry.unknown} after step ${played} while this was recorded`);
         break;
       }
       const result = await repeat(entry);
@@ -418,7 +437,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     }
     const reel = await camera?.stop();
     lap("steps");
-    const told = () => ({ filmed: reel, edited: (live.old.changed ?? []).length > 0, timing, recording, from: asked.from, steps: steps.length, played, seen, failedThen: asked.steps.filter(({ note }) => note?.startsWith("failed")).length, wrong, shots: live.shotsTaken });
+    const told = () => ({ filmed: reel, edited: (live.old.changed ?? []).length > 0, timing, recording, from: asked.from, steps: steps.length, played, seen, leftOut: asked.steps.filter((entry) => onlyNote(entry) && /^(failed|skipped),/.test(entry.note)).length, wrong, shots: live.shotsTaken });
     if (steps.length === 0) wrong.push("the recording has no steps");
     if (played < steps.length || wrong.length > 0) return { ...status(), ...told(), clean: false };
     // What the last step set going can still go wrong.
@@ -437,8 +456,9 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const result = { clean: answer.ended.clean && wrong.length === 0 && errors.length === 0, compared, unjudged, ...told(), log: live.log };
     const answered = { ...status(), ...result, reopening: true };
     // The checks closed the library, so the app starts over. Whoever asked
-    // has the verdict and needn't wait for that; the next command does.
-    reopening = restarted(live.errors.length, live.openedAt)
+    // has the verdict and needn't wait for that; the next command does. What
+    // is in the replay's folder is its evidence, so the session gets another.
+    reopening = restarted(live.errors.length, live.openedAt, newRun("-live").out)
       .catch((error) => (live.broken = `The app didn't open again after the replay: ${error.message}`))
       .finally(() => {
         reopening = null;
@@ -478,7 +498,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   function shotPath(label) {
     const name = label || `shot-${++live.shots}`;
     const mark = { current: "", edited: ".OLD-CODE", doubtful: ".DOUBTFUL" }[code().state];
-    // A picture is never replaced: it may be the one from before an edit.
+    // A picture is never replaced: someone may have its path.
     for (let n = 1; ; n++) {
       const file = path.join(live.out, `${name}${n === 1 ? "" : `-${n}`}${mark}.png`);
       if (!fs.existsSync(file)) return file;
@@ -566,7 +586,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     return { ...status() };
   }
 
-  return { up, take, inspect, reload, replay, forget, refresh, shown, status };
+  return { up, take, inspect, reload, replay, forget, refresh, shown, status, ended };
 }
 
 /// What a player would notice between two looks at the screen.
