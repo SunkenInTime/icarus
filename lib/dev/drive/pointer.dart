@@ -134,7 +134,8 @@ Future<(_Screen, Offset)> _lookFor(String name) async {
 /// Takes the mouse to [name] and looks again: it may have moved, or closed
 /// because of what the mouse crossed.
 Future<Offset> _goTo(String name, _Route route,
-    {bool secondary = false}) async {
+    {bool secondary = false, bool taps = false}) async {
+  if (route.touch && !taps) throw StateError('a finger can only tap');
   final (before, found) = await _lookFor(name);
   var at = found;
   _noteTwins(name, before);
@@ -237,9 +238,8 @@ Future<void> _pressHere({bool secondary = false, int times = 1}) async {
 
 Future<void> _pressOnName(String name, _Route route,
     {bool secondary = false, int times = 1}) async {
-  final at = await _goTo(name, route, secondary: secondary);
+  final at = await _goTo(name, route, secondary: secondary, taps: !secondary);
   if (route.touch) {
-    if (secondary) throw StateError('a finger has no right button');
     return _tap(at, touch: true, times: times);
   }
   await _pressHere(secondary: secondary, times: times);
