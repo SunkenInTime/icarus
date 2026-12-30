@@ -1,6 +1,9 @@
 // Follows `flutter run --machine`, which mixes its own messages, each a line
 // of JSON in brackets, with the text the app and the build print.
 
+/// What a load answers when Flutter took only part of the edits.
+export const partly = "Flutter reported an error and loaded the rest";
+
 const debugAddress = /(VM Service|DevTools|Tooling Daemon).*\b(http|ws)s?:/i;
 
 /// Hands everything that isn't a message of Flutter's to [onText], a line at
@@ -10,6 +13,7 @@ export function followFlutter(child, { onText, onStarted, onStop }) {
   const waiting = new Map();
   let appId = null;
   let lastId = 0;
+  let complaints = [];
   const flutter = { started: false, restart, extension };
 
   function message(line) {
@@ -49,6 +53,7 @@ export function followFlutter(child, { onText, onStarted, onStop }) {
     stream.on("data", (chunk) => {
       const lines = (rest + chunk).split("\n");
       rest = lines.pop();
+      if (stream === child.stderr) complaints.push(...lines);
       lines.forEach(take);
     });
     stream.on("end", () => rest !== "" && take(rest));
@@ -70,9 +75,15 @@ export function followFlutter(child, { onText, onStarted, onStop }) {
   }
 
   /// Loads the edits, by a [full] restart or into the app as it stands.
-  /// Answers { code, message }; code 0 is success.
+  /// Answers { code, message }; code 0 is success. Flutter calls it a success
+  /// too when it couldn't make the translations and kept the old ones. It says
+  /// so only on its error stream, where a load that went well prints nothing.
   async function restart({ full = true } = {}) {
+    complaints = [];
     const { result, error } = await ask("app.restart", { fullRestart: full, reason: "manual" });
+    // The two streams don't arrive in order.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (result?.code === 0 && complaints.some((line) => /error|exception/i.test(line))) return { code: 1, message: partly };
     return result ?? { code: 1, message: String(error) };
   }
 

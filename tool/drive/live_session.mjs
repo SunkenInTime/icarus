@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { film } from "./film.mjs";
+import { partly } from "./flutter_machine.mjs";
 import { comparedWithMain } from "./pictures.mjs";
 import { reloadDoubts } from "./reload_doubt.mjs";
 
@@ -117,7 +118,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     live = { ...run, old: stillAs(loaded, old), account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [], seen: new Set(), start: { signedIn, why } };
     lap("restart");
     const opened = await open(size ?? [1600, 900], { signedIn }).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
-    lap("sign-in");
+    lap("opening");
     if (opened === null && !signedIn) keepDevice(startsWith);
     if (folder === "-live") prepareCopy();
     // The first step is compared with this.
@@ -158,7 +159,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       { waitNoToast: 15, optional: true },
       { waitStill: 10 },
     ];
-    const { failed } = await step({ all: opening }, undefined, { ...blind, settle: false });
+    const { failed } = await step({ all: opening }, "the way to the library", { ...blind, settle: false });
     if (failed !== null) return wrong(failed);
     live.openedAt = size;
     return null;
@@ -209,6 +210,10 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       const { code: result, message } = done;
       if (result !== 0 && message === "DevFS synchronization failed") {
         return { refused: `it doesn't compile; the app still runs the previous code\n${words()}`, next: "fix it, then reload again" };
+      }
+      if (result !== 0 && message === partly) {
+        differs(changed(live.loaded, loaded));
+        return { refused: `Flutter couldn't load all of your edits; the app runs a part of them\n${words()}`, next: "fix it, then reload again" };
       }
       if (result !== 0 && !restart) {
         return { refused: `Flutter can't put this into a running app; it still runs the previous code\n${message}`, next: "tool/drive/app reload --restart" };

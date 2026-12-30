@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { deploy, setEnvironment, startBackend } from "../convex_cost/lib/backend.mjs";
 import { elementAdds, seeded } from "../convex_cost/lib/content.mjs";
 import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_auth.mjs";
-import { followFlutter } from "./flutter_machine.mjs";
+import { followFlutter, partly } from "./flutter_machine.mjs";
 import { flutterCommand } from "./flutter_sdk.mjs";
 import { liveSession } from "./live_session.mjs";
 import { nativeBuild, nativeSources } from "./native_build.mjs";
@@ -493,6 +493,8 @@ async function serve() {
         problem =
           restarted.message === "DevFS synchronization failed"
             ? "Your edit doesn't compile:"
+            : restarted.message === partly
+              ? "Flutter couldn't load all of your edits:"
             : `Flutter couldn't restart the app: ${restarted.message.split("\n")[0]}`;
       } else if (app.exited) problem = "The app stopped:";
       else if (!cold && Date.now() - loading > 180_000) problem = "The app isn't answering; down, then start again:";
