@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Icarus signed in, on this machine alone. See usage below.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -11,9 +11,10 @@ import { fileURLToPath } from "node:url";
 import { deploy, setEnvironment, startBackend } from "../convex_cost/lib/backend.mjs";
 import { elementAdds, seeded } from "../convex_cost/lib/content.mjs";
 import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_auth.mjs";
-import { followFlutter } from "./flutter_machine.mjs";
+import { followFlutter, partly } from "./flutter_machine.mjs";
 import { flutterCommand } from "./flutter_sdk.mjs";
 import { liveSession } from "./live_session.mjs";
+import { comparedWithMain } from "./pictures.mjs";
 import { nativeBuild, nativeSources } from "./native_build.mjs";
 
 const usage = `
@@ -55,7 +56,13 @@ const appLog = path.join(home, "app.log");
 const next = path.join(home, "next.json");
 // The server's data and what the app stores. All of it is throwaway, so it
 // stays in memory, where another job's disk work can't hold it up.
-const scratch = `/dev/shm/icarus-drive-local-${createHash("sha256").update(repo).digest("hex").slice(0, 12)}`;
+const memory = "/dev/shm";
+const scratch = `${memory}/icarus-drive-local-${createHash("sha256").update(repo).digest("hex").slice(0, 12)}`;
+// Flutter writes the app here for every run, about 540 MB, and leaves it when
+// it is killed. In memory a restart is twice as fast; on disk when memory is
+// short.
+const temporary = path.join(home, "tmp");
+const temporaryInMemory = path.join(scratch, "tmp");
 const store = path.join(scratch, "store");
 const session = path.join(scratch, "session.json");
 const bucket = "pictures";
@@ -131,7 +138,7 @@ export async function start() {
     env: { ...process.env, ICARUS_DRIVE_NEXT: next },
   });
   child.unref();
-  console.log("Starting the server and the app. A checkout's first start builds the app, which takes minutes.");
+  console.log(`Starting the server and the app.${fs.existsSync(path.join(repo, "build/flutter_assets")) ? "" : " A checkout's first start builds the app, which can take minutes."}`);
   while ((await ask("status")) === null) {
     if (child.exitCode !== null) throw new Error(`It did not start:\n${fs.readFileSync(daemonLog, "utf8").slice(-3000)}`);
     await sleep(200);
@@ -167,13 +174,41 @@ function stopLeftovers() {
   for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
     try {
       if (!fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`ICARUS_DRIVE_NEXT=${next}`)) continue;
-      process.kill(Number(pid), "SIGKILL");
+      // Killed outright, Xvfb leaves its lock and socket in /tmp.
+      const screen = path.basename(fs.readlinkSync(`/proc/${pid}/exe`)) === "Xvfb";
+      process.kill(Number(pid), screen ? "SIGTERM" : "SIGKILL");
     } catch {
       // Someone else's process, or one that just ended.
     }
   }
-  fs.rmSync(scratch, { recursive: true, force: true });
+  clear();
+}
+
+/// Removes what only a running daemon needs.
+function clear() {
+  for (const folder of [scratch, temporary]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   fs.rmSync(stateFile, { force: true });
+}
+
+/// Frees the memory of daemons that were killed, in any checkout.
+function clearOthers() {
+  for (const name of fs.readdirSync(memory).filter((name) => name.startsWith("icarus-drive-local-"))) {
+    const folder = path.join(memory, name);
+    try {
+      const owner = fs.readFileSync(path.join(folder, "owner"), "utf8");
+      if (!alive(Number(owner))) fs.rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // From before daemons left their name, or just being made or removed.
+    }
+  }
+}
+
+/// Whether Flutter's files fit in memory next to a session, which holds about
+/// 3.5 GB, and leave something for whatever else runs here.
+function memoryToSpare() {
+  const free = Number(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync("/proc/meminfo", "utf8"))[1]) * 1024;
+  const { bavail, bsize } = fs.statfsSync(memory);
+  return free > 8e9 && bavail * bsize > 2e9;
 }
 
 // ---- The daemon ----
@@ -185,6 +220,8 @@ async function serve() {
   const secret = randomBytes(16).toString("hex");
   const issuer = makeIssuer("https://local.icarus.invalid");
   process.env.TMPDIR = scratch;
+  fs.writeFileSync(path.join(scratch, "owner"), String(process.pid));
+  clearOthers();
   const project = path.join(scratch, "project");
   const children = [];
   const objects = new Map();
@@ -193,6 +230,10 @@ async function serve() {
   let busy = null;
   let lastUse = Date.now();
   let deployed = "";
+  // Whether what the server runs is another code than main's.
+  let serverDiffers = false;
+  // The next new accounts, filled while nobody waits for them.
+  const spares = [];
   let lastRun = null;
 
   function launch(program, args, options = {}) {
@@ -207,7 +248,9 @@ async function serve() {
     return child;
   }
 
+  let stopping = false;
   async function stop() {
+    stopping = true;
     for (const child of children) {
       try {
         process.kill(-child.pid, "SIGTERM");
@@ -221,22 +264,29 @@ async function serve() {
     }
     // It waits for good when something else ended the server.
     await Promise.race([backend?.stop(), sleep(3000)]);
-    fs.rmSync(scratch, { recursive: true, force: true });
-    fs.rmSync(stateFile, { force: true });
+    clear();
     process.exit(0);
   }
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
   setInterval(() => busy === null && Date.now() - lastUse > idleLimit && stop(), 60_000);
+  const index = path.resolve(repo, execFileSync("git", ["-C", repo, "rev-parse", "--git-path", "index"], { encoding: "utf8" }).trim());
+  setInterval(() => busy === null && live.watch(index), 500);
 
   // ---- Server ----
 
   function deployIfChanged() {
     const now = fingerprint(path.join(repo, "convex"));
     if (now === deployed) return false;
+    // Asked before and after the files are copied: one can be saved just then.
+    const differs = () => comparedWithMain(repo).changed?.some((name) => name.startsWith("convex/")) ?? true;
+    const before = differs();
     makeProject({ repoDir: repo, workDir: project, issuer });
+    serverDiffers = before || differs();
     deploy({ url: backend.url, adminKey: backend.adminKey, projectDir: project });
     deployed = now;
+    // Also those still being filled: the rest would come from this code.
+    spares.length = 0;
     return true;
   }
 
@@ -262,13 +312,16 @@ async function serve() {
   // ---- App ----
 
   function startApp() {
+    for (const folder of [temporary, temporaryInMemory]) fs.rmSync(folder, { recursive: true, force: true });
+    const files = memoryToSpare() ? temporaryInMemory : temporary;
+    fs.mkdirSync(files, { recursive: true });
     const flutter = flutterCommand(repo);
     const log = fs.createWriteStream(appLog);
     const screen = launch("Xvfb", ["-displayfd", "1", "-screen", "0", "2560x1440x24", "-nolisten", "tcp", "-noreset"]);
     const instance = { output: "", exited: false };
     // Before the app has a screen, the screen ending is the app ending.
     const screenEnded = (why) => {
-      if (instance.process !== undefined) return;
+      if (instance.process !== undefined || instance.exited) return;
       instance.output += `Xvfb did not start (${why}). Install it with: sudo apt-get install -y xvfb`;
       instance.exited = true;
     };
@@ -280,6 +333,8 @@ async function serve() {
     };
     const ended = () => {
       instance.exited = true;
+      fs.rmSync(files, { recursive: true, force: true });
+      if (!stopping) live.ended();
       try {
         process.kill(-screen.pid, "SIGTERM");
       } catch {}
@@ -294,8 +349,7 @@ async function serve() {
 
     async function startOn(display) {
       const env = {
-        // The build keeps large files there.
-        TMPDIR: undefined,
+        TMPDIR: files,
         // flutter is a bash script, and bash runs this file before any
         // script. An agent's machine can use it to set DISPLAY again.
         BASH_ENV: undefined,
@@ -327,9 +381,12 @@ async function serve() {
           });
           child.once("close", (code) => resolve({ code, text: printed }));
         });
+      // An edit made while it builds may have missed the build.
+      instance.builtFrom = builtFrom();
       const native = await nativeBuild({ repo, home, flutter, defines, run });
       if (native === null) return ended();
-      instance.builtFrom = builtFrom();
+      // Getting the packages may have brought it up to date with pubspec.yaml.
+      instance.builtFrom.set("pubspec.lock", builtFrom().get("pubspec.lock"));
       instance.native = native.said;
       instance.display = display;
       const child = launch(
@@ -347,16 +404,48 @@ async function serve() {
         { env },
       );
       instance.process = child;
+      const began = Date.now();
       instance.flutter = followFlutter(child, {
         onText: text,
-        onStarted: () => native.started?.().catch((error) => console.error("native build not stored:", error)),
+        onStarted: () => (instance.loading = [began, Date.now()]) && native.started?.().catch((error) => console.error("native build not stored:", error)),
         onStop: () => {
           try {
             process.kill(-child.pid, "SIGTERM");
           } catch {}
         },
       });
+      const { restart } = instance.flutter;
+      instance.flutter.restart = async (options) => {
+        const began = Date.now();
+        const done = await restart(options);
+        instance.loading = [instance.loading?.[0] ?? began, Date.now()];
+        return done;
+      };
       child.once("exit", ended);
+    }
+  }
+
+  /// Marks what was saved during the last loads as saved now. Flutter looks for
+  /// changed files and notes the time only after that, so it would never load
+  /// one saved in between.
+  function markMissed() {
+    const [from, to] = app?.loading ?? [];
+    if (from === undefined) return;
+    app.loading = undefined;
+    // Not quite now, so that it is before the load that comes next.
+    const now = new Date(Date.now() - 50);
+    const inside = fs.realpathSync(repo) + path.sep;
+    for (const folder of ["lib", "third_party/convex_flutter/lib", ...fs.readdirSync(path.join(repo, "packages")).map((name) => `packages/${name}/lib`)]) {
+      if (!fs.existsSync(path.join(repo, folder))) continue;
+      for (const entry of fs.readdirSync(path.join(repo, folder), { recursive: true, withFileTypes: true })) {
+        const file = path.join(entry.parentPath, entry.name);
+        // Flutter writes these during a load. Marked, it would make them again
+        // at the next one, and so on.
+        if (file.includes("/l10n/generated/")) continue;
+        const saved = entry.isFile() && file.endsWith(".dart") ? fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs : undefined;
+        // A file system's clock can be a few milliseconds behind.
+        if (saved >= from - 10 && saved <= to && fs.realpathSync(file).startsWith(inside)) fs.utimesSync(file, now, now);
+      }
     }
   }
 
@@ -365,15 +454,36 @@ async function serve() {
     return nativeSources(repo, ["pubspec.yaml"]);
   }
 
-  /// Starts the app, or restarts it with the edits, on [settings]. Answers
-  /// why it couldn't, or null.
-  async function load(settings, { keep, lap = () => {} }) {
+  /// What the app left on the device after the welcome tour and a sign-in, and
+  /// the [code] that did. It holds tokens for the server here, so it is never
+  /// written anywhere but to the device.
+  let returning = null;
+  function keepDevice(code) {
+    const preferences = path.join(store, "app_preferences_box.hive");
+    if (fs.existsSync(preferences) && fs.existsSync(session)) returning = { code, preferences: fs.readFileSync(preferences), session: JSON.parse(fs.readFileSync(session, "utf8")) };
+  }
+
+  /// Leaves the device as someone does who closed the tour, signed in to
+  /// [login] and quit: the app's own files, with that account's tokens.
+  function signInOnDevice(login) {
+    const email = emailOf(login);
+    const answer = signInAnswer(issuer, email);
+    fs.mkdirSync(store, { recursive: true });
+    fs.writeFileSync(path.join(store, "app_preferences_box.hive"), returning.preferences, { mode: 0o600 });
+    fs.writeFileSync(session, JSON.stringify({ ...returning.session, ...answer, expires_at: Math.floor(Date.now() / 1000) + answer.expires_in, user: { ...returning.session.user, ...answer.user } }), { mode: 0o600 });
+  }
+
+  /// Starts the app, or restarts it with the edits, on [settings]: on an empty
+  /// device unless it is to [keep] what is there or start [signedIn] as someone.
+  /// Answers why it couldn't, or null.
+  async function load(settings, { keep, signedIn, lap = () => {} }) {
     const begun = Date.now();
     fs.writeFileSync(next, JSON.stringify(settings));
     const cold = app === null || app.exited;
     if (!keep) {
       fs.rmSync(store, { recursive: true, force: true });
       fs.rmSync(session, { force: true });
+      if (signedIn) signInOnDevice(signedIn);
     }
     if (cold) app = startApp();
     try {
@@ -396,10 +506,12 @@ async function serve() {
         problem =
           restarted.message === "DevFS synchronization failed"
             ? "Your edit doesn't compile:"
-            : `Flutter couldn't restart the app: ${restarted.message}`;
+            : restarted.message === partly
+              ? "Flutter couldn't load all of your edits:"
+              : `Flutter couldn't restart the app: ${restarted.message.split("\n")[0]}`;
       } else if (app.exited) problem = "The app stopped:";
       else if (!cold && Date.now() - loading > 180_000) problem = "The app isn't answering; down, then start again:";
-      await sleep(50);
+      await sleep(10);
     }
     if (problem === null) lap(cold ? "app start" : "reload", loading);
     return { problem, native: cold ? app.native : undefined };
@@ -424,14 +536,80 @@ async function serve() {
     return { id, out, log: path.join(out, "main.log") };
   }
 
-  const live = liveSession({ repo, load, builtFrom, newRun, settingsFor, app: () => app, words: () => appWords(app.output) });
+  /// The accounts anyone has signed in to, whose libraries may have changed.
+  const used = new Set();
+  function firstUse(login) {
+    const first = !used.has(login);
+    used.add(login);
+    return first;
+  }
+
+  /// A new account, by its login, which is [filled] with the library
+  /// [account] starts with while the app starts.
+  let copies = 1;
+  function freshCopy(account) {
+    const ready = account === "player" ? spares.shift() : undefined;
+    // An account that other server code made would hide what this code does. What
+    // is put in it can't have changed: that is this launcher's own code.
+    return ready?.fits() ? ready : makeCopy(account);
+  }
+
+  /// Fills the next new accounts while nobody waits for them, one for a replay
+  /// and one for the session after it, with the server as it is: edits get there
+  /// only when somebody asks for something.
+  async function prepareCopy() {
+    try {
+      await fillSpares();
+    } catch {
+      // A file in convex/ went away while git was changing them. Whoever needs an
+      // account next fills one.
+    }
+  }
+
+  async function fillSpares() {
+    while (spares.length < 2 && fingerprint(path.join(repo, "convex")) === deployed) {
+      const made = makeCopy("player", { deploys: false });
+      spares.push(made);
+      if (await made.filled.then(() => true, () => false)) continue;
+      if (spares.includes(made)) spares.splice(spares.indexOf(made), 1);
+      return;
+    }
+  }
+
+  function makeCopy(account, { deploys = true } = {}) {
+    const n = ++copies;
+    const login = `${account}+${n}`;
+    // The server code that fills it, and whether that is still the code here.
+    let server = null;
+    const fits = () => server === fingerprint(path.join(repo, "convex"));
+    const fill = async () => {
+      await serverReady;
+      if (deploys) deployIfChanged();
+      server = deployed;
+      if (account === "player") await seedLibrary(backend, issuer, login, n);
+    };
+    const filled = fill();
+    // Whoever waits for it hears of a failure.
+    filled.catch(() => {});
+    return { login, filled, fits };
+  }
+
+  function newestRecording() {
+    const runs = path.join(home, "runs");
+    const found = fs.existsSync(runs) ? fs.readdirSync(runs).flatMap((run) => fs.readdirSync(path.join(runs, run)).filter((name) => /^recording(-\d+)?\.json$/.test(name)).map((name) => path.join(runs, run, name))) : [];
+    return found.map((file) => [fs.statSync(file).mtimeMs, file]).sort(([a], [b]) => b - a)[0]?.[1] ?? null;
+  }
+
+  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), serverDiffers: () => serverDiffers, newRun, settingsFor, firstUse, freshCopy, newestRecording, seed: fingerprint(path.join(repo, "tool/convex_cost/lib")) + createHash("sha256").update(fs.readFileSync(fileURLToPath(import.meta.url))).digest("hex").slice(0, 12), prepareCopy, isUsed: (login) => used.has(login), keepDevice, keptFrom: () => returning?.code ?? null, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();
     const timing = [];
     const lap = (what, since) => timing.push(`${what} ${((Date.now() - since) / 1000).toFixed(1)} s`);
     const { id, out, log } = newRun();
+    firstUse(account);
     const settings = { ...settingsFor({ id, out, log, account }), ICARUS_DRIVE_SCRIPT: script };
+    markMissed();
     let { problem, native } = await load(settings, { keep, lap });
     const deadline = Date.now() + timeout * 1000;
     const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : []);
@@ -474,6 +652,13 @@ async function serve() {
       response.writeHead(code, { "content-type": "application/json" });
       response.end(value === undefined ? "" : JSON.stringify(value));
     };
+    /// Replies to someone who shows the errors in [value]. They don't count
+    /// as shown when that command was killed before it got the answer.
+    const replyShown = (value) => {
+      const { count, length } = value.errors ?? value.live?.errors ?? { count: 0 };
+      response.once("finish", () => live.shown(count ?? length));
+      reply(200, value);
+    };
     try {
       if (url.pathname.startsWith("/control/")) {
         if (request.headers["x-control"] !== secret) return reply(403, "not yours");
@@ -482,14 +667,14 @@ async function serve() {
         if (what === "status") {
           const { tell } = JSON.parse(body);
           if (busy === null) await live.refresh();
-          return reply(200, {
+          return (tell === true && busy === null ? replyShown : (value) => reply(200, value))({
             up: true,
             checkout: repo,
             app: app === null ? "not started" : app.exited ? "stopped; the next run starts it" : "running",
             busy: busy !== null,
             running: busy,
             idleSeconds: Math.round((Date.now() - lastUse) / 1000),
-            live: live.status(tell === true && busy === null),
+            live: live.status(),
             convexDeployed: deployed === fingerprint(path.join(repo, "convex")) ? "current" : "older than convex/; the next run deploys it",
             lastRun,
             logs: { app: appLog, server: daemonLog },
@@ -506,8 +691,12 @@ async function serve() {
         const asked = JSON.parse(body);
         busy = asked.said ?? what;
         try {
-          if (what === "up") return reply(200, await live.up(asked));
-          if (what === "do") return reply(200, await live.take(asked));
+          if (what === "up") return replyShown(await live.up(asked));
+          if (what === "do") return replyShown(await live.take(asked));
+          if (what === "reload") return replyShown(await live.reload(asked));
+          if (what === "replay") return replyShown(await live.replay(asked));
+          if (what === "record") return reply(200, await live.forget());
+          if (what === "inspect") return replyShown(await live.inspect(asked));
           const result = await play(asked);
           lastRun = { log: result.log, clean: result.clean };
           return reply(200, result);
@@ -552,7 +741,7 @@ const isFree = (port) =>
 const appWords = (output) =>
   output
     .split("\n")
-    .filter((line) => !/^(RUST:|===)|available\)$/.test(line))
+    .filter((line) => !/^(RUST:|===|Restarted application in)|available\)$/.test(line))
     .join("\n")
     .slice(-3000);
 
@@ -571,28 +760,32 @@ function fingerprint(folder) {
 const emailOf = (account) => `${account}@icarus.invalid`;
 const subjectOf = (email) => `local-${email.split("@")[0]}`;
 
+const userOf = (email) => ({
+  id: subjectOf(email),
+  aud: "authenticated",
+  role: "authenticated",
+  email,
+  app_metadata: { provider: "email" },
+  // A fresh copy of an account shows the same name.
+  user_metadata: { full_name: email.split(/[+@]/)[0] },
+  created_at: "2026-01-01T00:00:00Z",
+});
+
+const signInAnswer = (issuer, email) => ({
+  access_token: mintToken(issuer, { subject: subjectOf(email), email }),
+  token_type: "bearer",
+  expires_in: 7200,
+  refresh_token: `${email} ${randomUUID()}`,
+  user: userOf(email),
+});
+
 /// The part of Supabase Auth the app uses. Any email and password sign in.
 function signInServer(request, url, body, issuer, reply) {
-  const userOf = (email) => ({
-    id: subjectOf(email),
-    aud: "authenticated",
-    role: "authenticated",
-    email,
-    app_metadata: { provider: "email" },
-    user_metadata: { full_name: email.split("@")[0] },
-    created_at: "2026-01-01T00:00:00Z",
-  });
   if (url.pathname === "/auth/v1/token") {
     const sent = JSON.parse(body);
     // A refresh token names its account.
     const email = sent.email ?? sent.refresh_token.split(" ")[0];
-    return reply(200, {
-      access_token: mintToken(issuer, { subject: subjectOf(email), email }),
-      token_type: "bearer",
-      expires_in: 7200,
-      refresh_token: `${email} ${randomUUID()}`,
-      user: userOf(email),
-    });
+    return reply(200, signInAnswer(issuer, email));
   }
   if (url.pathname === "/auth/v1/logout") return reply(204);
   if (url.pathname === "/auth/v1/user") {
@@ -618,34 +811,56 @@ function pictures(request, response, key, body, objects) {
   response.end(request.method === "HEAD" ? undefined : object.body);
 }
 
-/// The library "player" starts with: two folders and eight strategies, one of
-/// them with three full pages.
-async function seedLibrary(backend, issuer) {
+/// The library "player" starts with: 14 folders, two of them inside others, and
+/// 29 strategies, one of them with 14 pages. Copy [n], for the account [login], differs only
+/// in its ids, because the server refuses an id another strategy has.
+async function seedLibrary(backend, issuer, login = "player", n = 1) {
   const { Device, createStrategy, loadSpec, protocolVersion } = await import("../convex_cost/lib/scenarios.mjs");
   const env = { url: backend.url, adminKey: backend.adminKey, spec: loadSpec(repo), protocol: protocolVersion(repo) };
-  const device = new Device(env, { subject: subjectOf(emailOf("player")), issuer: issuer.url, name: "player" });
-  const rng = seeded(1);
+  const device = new Device(env, { subject: subjectOf(emailOf(login)), issuer: issuer.url, name: "player" });
+  const content = seeded(1);
+  const ids = seeded(n);
+  const rng = { ...content, uuid: () => (content.uuid(), ids.uuid()) };
   await device.mutation("users:ensureCurrentUser", {});
-  const folders = [];
-  for (const name of ["Executes", "Retakes"]) {
+  const folderNamed = async (name, parentFolderPublicId) => {
     const publicId = rng.uuid();
-    await device.mutation("folders:create", { publicId, name });
-    folders.push(publicId);
-  }
-  const strategies = [
-    ["Full board", undefined, 3, 30],
-    ["A split", undefined, 1, 8],
-    ["Mid control", undefined, 1, 8],
-    ["Blank", undefined, 1, 0],
-    ["B rush", folders[0], 1, 8],
-    ["A slow", folders[0], 2, 8],
-    ["A retake", folders[1], 1, 8],
-    ["B retake", folders[1], 1, 8],
-  ];
-  for (const [name, folderPublicId, pageCount, items] of strategies) {
-    const { publicId, pages } = await createStrategy(device, rng, { name, folderPublicId, pageCount });
+    await device.mutation("folders:create", { publicId, name, parentFolderPublicId });
+    return publicId;
+  };
+  const addStrategy = async (name, { items, ...options }) => {
+    const { publicId, pages } = await createStrategy(device, rng, { name, ...options });
     for (const page of items === 0 ? [] : pages) await device.applyBatch(publicId, rng.uuid(), elementAdds(page, items, rng));
-  }
+  };
+
+  // Scripts and the guide use these by name.
+  const [executes, retakes] = [await folderNamed("Executes"), await folderNamed("Retakes")];
+  await addStrategy("Full board", { pageCount: 3, items: 30 });
+  await addStrategy("A split", { items: 8 });
+  await addStrategy("Mid control", { items: 8 });
+  await addStrategy("Blank", { items: 0 });
+  await addStrategy("B rush", { folderPublicId: executes, items: 8 });
+  await addStrategy("A slow", { folderPublicId: executes, pageCount: 2, items: 8 });
+  await addStrategy("A retake", { folderPublicId: retakes, items: 8 });
+  await addStrategy("B retake", { folderPublicId: retakes, items: 8 });
+
+  // The rest makes it a library somebody has used for a year: lists that have
+  // to scroll or open the other way, names that don't fit, more than a screen.
+  for (const name of ["Anti-eco", "Defaults", "Pistol rounds", "Post-plants", "Scrims", "Lineups", "VOD review", "Ideas"]) await folderNamed(name);
+  const long = await folderNamed("Qualifier prep: opponents' favorite setups on every map in the pool");
+  await folderNamed("Round one", await folderNamed("Swiss stage", long));
+  await folderNamed("Archive 2025");
+  const maps = ["ascent", "bind", "haven", "split", "icebox", "lotus", "sunset", "breeze"];
+  for (const [i, name] of [
+    "Haven C long take with the double-door smoke and a late lurk through garage",
+    "B site hold", "Fast A", "Market push", "Eco stack", "Retake drills", "Lurk timings", "Op angles", "Double controller", "Anti-rush B",
+    "Mid to B", "A main fight", "Post-plant C", "Sage wall ideas", "Slow default", "Heaven control", "Fake A, go B", "Pistol: ghost and light armor", "Last round before the half", "Warm-up",
+  ].entries()) await addStrategy(name, { map: maps[(i + 2) % maps.length], items: i % 3 === 0 ? 4 : 0 });
+  await addStrategy("Every round of the final", {
+    map: "lotus",
+    pageCount: 14,
+    pageNames: ["Pistol round, attack side with the slow A walk", "Bonus", "First gun round"],
+    items: 2,
+  });
   await device.close();
 }
 

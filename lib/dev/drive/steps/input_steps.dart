@@ -147,7 +147,14 @@ final Map<String, _StepHandler> _inputSteps = {
     if (step['mark'] case final String mark) {
       _marks[mark] = Stopwatch()..start();
     }
-    _press([value as String]);
+    if (value == 'enter') {
+      _pressEnter();
+    } else {
+      _press([value as String]);
+      if (_keys[value]?.$3 != null && _editing()) {
+        _notes.add('a key types nothing in a text field; type does');
+      }
+    }
     await Future<void>.delayed(const Duration(milliseconds: 300));
     await _frames();
   },

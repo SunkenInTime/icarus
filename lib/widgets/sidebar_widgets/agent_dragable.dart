@@ -247,6 +247,7 @@ class _AgentDragableState extends ConsumerState<AgentDragable>
                         _isStarPressed = false;
                       }),
                       child: GestureDetector(
+                        key: const ValueKey('favorite-agent'),
                         behavior: HitTestBehavior.opaque,
                         onTapDown: (_) => setState(() => _isStarPressed = true),
                         onTapUp: (_) => setState(() => _isStarPressed = false),
