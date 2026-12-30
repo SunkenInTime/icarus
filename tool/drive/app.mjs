@@ -58,11 +58,13 @@ replay  Plays the recording from a fresh start, with the checks a script ends
         and edit; without it, the newest.
         A step that fails or is skipped is never CLEAN.
         A look taken on main's code before you edited is put next to the same
-        look now, and evidence.md holds the pairs for the pull request. It says
+        look now, all in one picture if it stays readable, and evidence.md
+        holds it for the pull request. It says
         NO BEFORE, and why, when the earlier picture isn't of main's code, or
         of another state: the recording must begin with up or up --fresh.
         Before a look, it waits up to 4 seconds for messages and tooltips to be
         as they were, and names those that still aren't.
+        Afterwards the app opens again with a new library and nothing recorded.
         --film adds a film of the steps, about a second slower. Nothing is
         uploaded.
 status  How the session is, even while a command runs. --all: every session

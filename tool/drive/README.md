@@ -32,7 +32,7 @@ Edit `_rowHeight` in `lib/widgets/move_to_folder.dart`. Then:
     CLEAN, but no strategy was compared with the server: none was opened
       8 of 8 steps from a new account, no set-up steps, no jumps
     pictures for the pull request:
-      changed    .../pair-1-menu.png
+      changed    menu: .../before-after.png
       unchanged  moved
       paste      .../evidence.md
 
@@ -41,12 +41,19 @@ what a script checks. So its pictures are the after pictures, and CLEAN is the
 proof. When the change touches a strategy, open it in one of the steps: the line
 then ends `equal to the server's copy: 'Full board'`.
 
-Each look that changed is put next to its before picture, cropped to the change.
-Open these and look at them. A line below one names a message or tooltip that
+Each look that changed is put next to its before picture, cropped to the change,
+all in one picture as long as it stays readable. Open it and look at them. A line below one names a message or tooltip that
 only one side has: decide whether that is your edit. `evidence.md` has it all as
 Markdown, with paths on this machine. Nothing is uploaded, because that publishes
 it. `replay --film` also makes a short film of the steps, for a change that
-moves. Finish with `tool/drive/app down`.
+moves.
+
+**The next task** needs no reset. After a replay the app opens again behind you,
+with a new library and nothing recorded. `replay` still plays the last recording
+until you take a new step. When your files are back at main's code before you
+have done anything there, the app starts again with them by itself, and the next
+command says so: so go to the new branch first, then `look`. The replay prints
+how to see the library as it left it. Finish with `tool/drive/app down`.
 
 **To explore,** or when the old code can't do the steps yet, load your edits into
 the open app. The screen stays as it is, and a look takes a second:
@@ -56,7 +63,8 @@ the open app. The screen stays as it is, and a look takes a second:
 
 Replay repeats those steps too. When you have wandered, go back to the library,
 `record`, and do only the steps you want proven. Before pictures need a new
-library as well, so for those start over with `up --fresh`, before you edit.
+library as well: when you have already done something else in this one, start
+over with `up --fresh`, before you edit.
 
 ### Commands
 
