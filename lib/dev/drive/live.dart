@@ -122,6 +122,11 @@ Map<String, Object?>? _look;
 /// Reads the frame a look is about to be taken of. When something passes that
 /// didn't then, or the other way round, waits for it and reads again.
 Future<void> _readLook(Map<String, dynamic>? before) async {
+  // A message on its way out is there in words, and looks different each time.
+  if (_notStill() != null) {
+    await _settle(const Duration(seconds: 2));
+    await _frames();
+  }
   _look = _lookNow();
   if (before == null || _look == null) return;
   final passing = (before['passing'] as List).cast<String>();
