@@ -20,7 +20,8 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
 
   /// Opens the session signed in, or answers how the open one is.
   async function up({ account, size }) {
-    if (live?.broken) return unusable();
+    // With the app gone too, starting over is the only way on.
+    if (live?.broken && !app().exited) return unusable();
     if (live !== null && live.crash === null && !app().exited) {
       if (account !== undefined && account !== live.account) {
         return { problem: `The session here is signed in as ${live.account}.`, next: "tool/drive/app down, then up again" };
@@ -116,7 +117,10 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
         keys = stableKeys(now);
         live.loaded = loaded;
         live.loadedBy = "reload";
-        live.doubts = [...reloadDoubts(live.atRestart, now, scratch), ...assetDoubts(loaded)];
+        // What an edit made stays, also when the edit is taken back.
+        const found = [...reloadDoubts(live.atRestart, now, scratch), ...assetDoubts(loaded), ...live.doubts];
+        live.doubts = found.filter(({ file, why }, i) => found.findIndex((one) => one.file === file && one.why === why) === i);
+        for (const [file, text] of now) if (!live.atRestart.has(file)) live.atRestart.set(file, text);
         const { failed, busy } = await step(null, "reload");
         if (live.crash !== null) return { crash: live.crash };
         if (failed) return { problem: failed, next: anew };
