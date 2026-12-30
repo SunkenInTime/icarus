@@ -340,6 +340,8 @@ async function serve() {
       instance.builtFrom = builtFrom();
       const native = await nativeBuild({ repo, home, flutter, defines, run });
       if (native === null) return ended();
+      // Getting the packages may have brought it up to date with pubspec.yaml.
+      instance.builtFrom.set("pubspec.lock", builtFrom().get("pubspec.lock"));
       instance.native = native.said;
       instance.display = display;
       const child = launch(

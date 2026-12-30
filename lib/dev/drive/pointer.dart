@@ -116,6 +116,7 @@ Future<void> _travel(Offset to, _Route route) async {
 Future<Offset> _goTo(String name, _Route route) async {
   final before = _readScreen();
   var at = _find(name, on: before);
+  _noteTwins(name, before);
   if (route.touch) return at;
   final set = _mouseAt;
   final way = set == null || route.way == _Way.jump

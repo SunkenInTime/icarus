@@ -39,7 +39,8 @@ bool insideTheWindow(Offset at) {
   return (Offset.zero & view.physicalSize / view.devicePixelRatio).contains(at);
 }
 
-bool _within(RenderObject node, RenderObject outer) {
+/// Whether [node] is [outer] or inside it.
+bool isWithin(RenderObject node, RenderObject outer) {
   for (RenderObject? at = node; at != null; at = at.parent) {
     if (identical(at, outer)) return true;
   }
@@ -64,7 +65,7 @@ RenderObject? _rootOverlay() {
 bool Function(RenderObject) _takesTapsBelow(RenderObject? overlay) => (node) =>
     node is RenderPointerListener &&
     node.onPointerDown != null &&
-    (overlay == null || _within(node, overlay));
+    (overlay == null || isWithin(node, overlay));
 
 RenderObject? _handlerFrom(
   RenderObject? node,
@@ -101,13 +102,13 @@ _Press _pressOn(RenderObject match, Offset at) {
   final own = _handlerFrom(match, takesTaps);
   if (own == null) {
     final first = path.firstOrNull;
-    return first != null && first is! RenderView && _within(first, match)
+    return first != null && first is! RenderView && isWithin(first, match)
         ? _Press.taken
         : _Press.refused;
   }
   final first = path.where(takesTaps).firstOrNull;
   if (first == null) return _Press.refused;
-  if (identical(first, own) || _within(first, match)) return _Press.taken;
+  if (identical(first, own) || isWithin(first, match)) return _Press.taken;
   final wrapper = _handlerFrom(own.parent, takesTaps);
   return wrapper != null &&
           identical(first, wrapper) &&
@@ -146,7 +147,7 @@ bool _winsTaps(RenderObject node) {
 bool takesTheTapBelow(RenderObject match, Offset at) {
   if (!insideTheWindow(at)) return false;
   for (final node in _hitAt(at).where(_takesTapsBelow(_rootOverlay()))) {
-    if (_within(node, match)) return true;
+    if (isWithin(node, match)) return true;
     if (_winsTaps(node)) return false;
   }
   return false;
@@ -155,7 +156,7 @@ bool takesTheTapBelow(RenderObject match, Offset at) {
 /// Whether [match] is what shows at [at], even if it takes no press there.
 bool isOnTop(RenderObject match, Offset at) =>
     _pressOn(match, at) != _Press.refused ||
-    insideTheWindow(at) && _hitAt(at).any((node) => _within(node, match));
+    insideTheWindow(at) && _hitAt(at).any((node) => isWithin(node, match));
 
 String _named(RenderObject target) {
   Element? made;

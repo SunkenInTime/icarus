@@ -39,6 +39,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   String? skipped;
   var settles = request['settle'] == true;
   if (request['step'] case final Map<String, dynamic> step) {
+    _notes.clear();
     failed = _refusal(step);
     if (failed == null) {
       settles = true;
@@ -64,6 +65,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
       _ => null,
     },
     'ended': ended,
+    'notes': [..._notes],
     if (request['steps'] == true) 'steps': [..._stepHandlers.keys],
     'size': [size.width.round(), size.height.round()],
     'earlier': earlier,
