@@ -18,7 +18,8 @@ while read -r _ commit _ _; do
   : >"$tree/changed"
   base=$(git merge-base "$commit" origin/main 2>/dev/null) &&
     git diff --name-only "$base" "$commit" >"$tree/changed"
-  if ! node "$tree/repo/tool/repo_policy.mjs" check --changed "$tree/changed" >&2; then
+  # This checkout's script, never the commit's: it may be someone else's.
+  if ! node tool/repo_policy.mjs check "$tree/repo" "$tree/changed" >&2; then
     echo "pre-push: not pushed. CI's comments job would fail on the above." >&2
     exit 1
   fi

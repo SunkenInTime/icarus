@@ -320,7 +320,7 @@ export function checkFileSizes(root = DEFAULT_ROOT) {
   return violations;
 }
 
-function warnNearSizeLimit(changedFiles, root = DEFAULT_ROOT) {
+function warnNearSizeLimit(changedFiles, root) {
   const baseline = JSON.parse(readFileSync(join(root, SIZE_BASELINE_PATH), "utf8"));
   for (const rel of changedFiles) {
     if (!isSizeTracked(rel) || !existsSync(join(root, rel))) continue;
@@ -1032,16 +1032,16 @@ function main() {
     console.error(`Unknown command: ${cmd}`);
     process.exit(2);
   }
-  // The pre-push hook passes --changed with a file listing what the push changes.
-  if (process.argv[3] === "--changed") {
-    warnNearSizeLimit(readFileSync(process.argv[4], "utf8").split("\n"));
-  }
-  const violations = runAllChecks(DEFAULT_ROOT);
+  // The pre-push hook passes a folder holding the pushed commit, and a file
+  // listing what the push changes.
+  const [root = DEFAULT_ROOT, changedList] = process.argv.slice(3);
+  if (changedList) warnNearSizeLimit(readFileSync(changedList, "utf8").split("\n"), root);
+  const violations = runAllChecks(root);
   if (violations.length > 0) {
     for (const v of violations) console.error(v);
     process.exit(1);
   }
-  const counts = computeTestEntrypointCounts(DEFAULT_ROOT);
+  const counts = computeTestEntrypointCounts(root);
   console.log(
     `Repo policy clean (entry points: test=${counts.test}, icarus_library=${counts.icarus_library}).`,
   );
