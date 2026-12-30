@@ -792,26 +792,45 @@ async function seedLibrary(backend, issuer, login = "player", n = 1) {
   const ids = seeded(n);
   const rng = { ...content, uuid: () => (content.uuid(), ids.uuid()) };
   await device.mutation("users:ensureCurrentUser", {});
-  const folders = [];
-  for (const name of ["Executes", "Retakes"]) {
+  const folderNamed = async (name, parentFolderPublicId) => {
     const publicId = rng.uuid();
-    await device.mutation("folders:create", { publicId, name });
-    folders.push(publicId);
-  }
-  const strategies = [
-    ["Full board", undefined, 3, 30],
-    ["A split", undefined, 1, 8],
-    ["Mid control", undefined, 1, 8],
-    ["Blank", undefined, 1, 0],
-    ["B rush", folders[0], 1, 8],
-    ["A slow", folders[0], 2, 8],
-    ["A retake", folders[1], 1, 8],
-    ["B retake", folders[1], 1, 8],
-  ];
-  for (const [name, folderPublicId, pageCount, items] of strategies) {
-    const { publicId, pages } = await createStrategy(device, rng, { name, folderPublicId, pageCount });
+    await device.mutation("folders:create", { publicId, name, parentFolderPublicId });
+    return publicId;
+  };
+  const addStrategy = async (name, { items, ...options }) => {
+    const { publicId, pages } = await createStrategy(device, rng, { name, ...options });
     for (const page of items === 0 ? [] : pages) await device.applyBatch(publicId, rng.uuid(), elementAdds(page, items, rng));
-  }
+  };
+
+  // Scripts and the guide use these by name.
+  const [executes, retakes] = [await folderNamed("Executes"), await folderNamed("Retakes")];
+  await addStrategy("Full board", { pageCount: 3, items: 30 });
+  await addStrategy("A split", { items: 8 });
+  await addStrategy("Mid control", { items: 8 });
+  await addStrategy("Blank", { items: 0 });
+  await addStrategy("B rush", { folderPublicId: executes, items: 8 });
+  await addStrategy("A slow", { folderPublicId: executes, pageCount: 2, items: 8 });
+  await addStrategy("A retake", { folderPublicId: retakes, items: 8 });
+  await addStrategy("B retake", { folderPublicId: retakes, items: 8 });
+
+  // The rest makes it a library somebody has used for a year: lists that have
+  // to scroll or open the other way, names that don't fit, more than a screen.
+  for (const name of ["Anti-eco", "Defaults", "Pistol rounds", "Post-plants", "Scrims", "Lineups", "VOD review", "Ideas"]) await folderNamed(name);
+  const long = await folderNamed("Qualifier prep: opponents' favorite setups on every map in the pool");
+  await folderNamed("Round one", await folderNamed("Swiss stage", long));
+  await folderNamed("Archive 2025");
+  const maps = ["ascent", "bind", "haven", "split", "icebox", "lotus", "sunset", "breeze"];
+  for (const [i, name] of [
+    "Haven C long take with the double-door smoke and a late lurk through garage",
+    "B site hold", "Fast A", "Market push", "Eco stack", "Retake drills", "Lurk timings", "Op angles", "Double controller", "Anti-rush B",
+    "Mid to B", "A main fight", "Post-plant C", "Sage wall ideas", "Slow default", "Heaven control", "Fake A, go B", "Pistol: ghost and light armor", "Last round before the half", "Warm-up",
+  ].entries()) await addStrategy(name, { map: maps[(i + 2) % maps.length], items: i % 3 === 0 ? 4 : 0 });
+  await addStrategy("Every round of the final", {
+    map: "lotus",
+    pageCount: 14,
+    pageNames: ["Pistol round, attack side with the slow A walk", "Bonus", "First gun round"],
+    items: 2,
+  });
   await device.close();
 }
 

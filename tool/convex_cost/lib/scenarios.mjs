@@ -198,16 +198,16 @@ async function seedLibrary(device, rng) {
 
 /// Creates a strategy the way a move does (createWithInitialPage, then
 /// pages:add for each further page) and returns its ids.
-export async function createStrategy(device, rng, { name, folderPublicId, pageCount = 1, unfinishedMove }) {
+export async function createStrategy(device, rng, { name, folderPublicId, pageCount = 1, unfinishedMove, map = "ascent", pageNames = [] }) {
   const publicId = rng.uuid();
   const pages = Array.from({ length: pageCount }, () => rng.uuid());
   await device.mutation("strategies:createWithInitialPage", {
     publicId,
     name,
-    mapData: "ascent",
+    mapData: map,
     initialPagePublicId: pages[0],
-    initialPageName: "Page 1",
-    initialPageIsAutoNamed: true,
+    initialPageName: pageNames[0] ?? "Page 1",
+    initialPageIsAutoNamed: pageNames[0] === undefined,
     initialPageIsAttack: true,
     folderPublicId,
     unfinishedMove,
@@ -218,8 +218,8 @@ export async function createStrategy(device, rng, { name, folderPublicId, pageCo
       strategyPublicId: publicId,
       expectedRevision: revision,
       pagePublicId: pages[i],
-      name: `Page ${i + 1}`,
-      isAutoNamed: true,
+      name: pageNames[i] ?? `Page ${i + 1}`,
+      isAutoNamed: pageNames[i] === undefined,
       sortIndex: i,
       isAttack: i % 2 === 0,
     });
