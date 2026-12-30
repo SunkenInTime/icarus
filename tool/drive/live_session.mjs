@@ -455,7 +455,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const result = await step(shot === null ? entry : { shot }, wordsFor(entry), { ...blind, patience: 10, still: !waits, settle: false, compare: !waits, ages: shot !== null });
     if (shot !== null && result.failed === null) {
       const { before, of, ages: wasAges, notBefore = "the recording doesn't say what code it was taken of" } = entry;
-      live.shotsTaken.push({ name: path.basename(shot).replace(/(\.OLD-CODE|\.DOUBTFUL)?\.png$/, ""), file: shot, before, of, ages: result.ages, wasAges, notBefore });
+      live.shotsTaken.push({ name: entry.look || path.basename(shot).replace(/(\.OLD-CODE|\.DOUBTFUL)?\.png$/, ""), file: shot, before, of, ages: result.ages, wasAges, notBefore });
     }
     return result;
   }
@@ -478,7 +478,11 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   function shotPath(label) {
     const name = label || `shot-${++live.shots}`;
     const mark = { current: "", edited: ".OLD-CODE", doubtful: ".DOUBTFUL" }[code().state];
-    return path.join(live.out, `${name}${mark}.png`);
+    // A picture is never replaced: it may be the one from before an edit.
+    for (let n = 1; ; n++) {
+      const file = path.join(live.out, `${name}${n === 1 ? "" : `-${n}`}${mark}.png`);
+      if (!fs.existsSync(file)) return file;
+    }
   }
 
   function code() {
