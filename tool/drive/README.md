@@ -42,11 +42,11 @@ proof. When the change touches a strategy, open it in one of the steps: the line
 then ends `equal to the server's copy: 'Full board'`.
 
 Each look that changed is put next to its before picture, cropped to the change,
-all in one picture as long as it stays readable. Open it and look at them. A line below one names a message or tooltip that
-only one side has: decide whether that is your edit. `evidence.md` has it all as
-Markdown, with paths on this machine. Nothing is uploaded, because that publishes
-it. `replay --film` also makes a short film of the steps, for a change that
-moves.
+all in one picture as long as that stays readable. Open it and look at it. A line
+below names a message or tooltip that only one side has: decide whether that is
+your edit. `evidence.md` has it all as Markdown, with paths on this machine.
+Nothing is uploaded, because that publishes it. `replay --film` also makes a short
+film of the steps, for a change that moves.
 
 **The next task** needs no reset. After a replay the app opens again behind you,
 with a new library and nothing recorded. `replay` still plays the last recording
