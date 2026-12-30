@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { deploy, setEnvironment, startBackend } from "../convex_cost/lib/backend.mjs";
 import { elementAdds, seeded } from "../convex_cost/lib/content.mjs";
 import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_auth.mjs";
+import { followFlutter } from "./flutter_machine.mjs";
 
 const usage = `
 Runs Icarus signed in to a throwaway server on this machine (Linux only). It
@@ -270,6 +271,7 @@ async function serve() {
         [
           ...flutterArgs,
           "run",
+          "--machine",
           "--device-id=linux",
           "--debug",
           "--dart-define=ICARUS_DRIVE=true",
@@ -294,12 +296,17 @@ async function serve() {
         },
       );
       instance.process = child;
-      for (const stream of [child.stdout, child.stderr]) {
-        stream.on("data", (chunk) => {
-          instance.output += chunk;
-          log.write(chunk);
-        });
-      }
+      instance.flutter = followFlutter(child, {
+        onText: (text) => {
+          instance.output += text;
+          log.write(text);
+        },
+        onStop: () => {
+          try {
+            process.kill(-child.pid, "SIGTERM");
+          } catch {}
+        },
+      });
       child.once("exit", () => {
         instance.exited = true;
         try {
@@ -347,9 +354,10 @@ async function serve() {
     }
     if (deployIfChanged()) lap("convex deploy", begun);
     const loading = Date.now();
+    let restarted = null;
     if (!cold) {
       app.output = "";
-      app.process.stdin.write("R");
+      app.flutter.restart().then((answer) => (restarted = answer));
     }
     const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : []);
     const summary = () => lines().find((line) => / SUMMARY /.test(line));
@@ -358,13 +366,17 @@ async function serve() {
     let timedOut = false;
     let deadline = Infinity;
     while (summary() === undefined && problem === null) {
-      if (!loaded && /Restarted application in|Flutter run key commands/.test(app.output)) {
+      if (!loaded && (cold ? app.flutter?.started : restarted?.code === 0)) {
         loaded = true;
         deadline = Date.now() + timeout * 1000;
         lap(cold ? "app start" : "reload", loading);
       }
-      if (/Try again after fixing the above error/.test(app.output)) problem = "Your edit doesn't compile:";
-      else if (app.exited) problem = "The app stopped:";
+      if (restarted !== null && restarted.code !== 0) {
+        problem =
+          restarted.message === "DevFS synchronization failed"
+            ? "Your edit doesn't compile:"
+            : `Flutter couldn't restart the app: ${restarted.message}`;
+      } else if (app.exited) problem = "The app stopped:";
       else if (Date.now() > deadline) {
         timedOut = true;
         problem = `No SUMMARY after ${timeout} s; the last lines:`;
