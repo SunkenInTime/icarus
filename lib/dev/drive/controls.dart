@@ -428,6 +428,7 @@ _Screen _readScreen() {
             (widget.data ?? widget.textSpan?.toPlainText() ?? '').trim();
         if (text.isNotEmpty && _seen(box)) {
           next.owner?.texts.add(text);
+          if (_scrolledAway(box)) return;
           screen.texts.add(text);
           if (next.inMessage) screen.messages.add(text);
         }
@@ -437,6 +438,7 @@ _Screen _readScreen() {
         // An icon is a RichText of one private character.
         if (text.isNotEmpty && text.runes.first < 0xE000 && _seen(box)) {
           next.owner?.texts.add(text);
+          if (_scrolledAway(box)) return;
           screen.texts.add(text);
           if (next.inMessage) screen.messages.add(text);
         }
@@ -503,6 +505,26 @@ bool _seen(RenderBox box) {
   final window = WidgetsBinding.instance.platformDispatcher.implicitView!;
   return _rectOf(box)
       .overlaps(Offset.zero & window.physicalSize / window.devicePixelRatio);
+}
+
+/// Whether something around [box], such as a list it was scrolled out of,
+/// clips away too much to read it. A list keeps the rows just outside it.
+bool _scrolledAway(RenderBox box) {
+  final whole = _rectOf(box);
+  final (width, height) =
+      (math.min(whole.width / 2, 10), math.min(whole.height / 2, 10));
+  var shown = whole;
+  RenderObject child = box;
+  for (var parent = box.parent; parent != null; parent = parent.parent) {
+    if (parent.describeApproximatePaintClip(child) case final clip?) {
+      shown = shown.intersect(
+        MatrixUtils.transformRect(parent.getTransformTo(null), clip),
+      );
+      if (shown.width < width || shown.height < height) return true;
+    }
+    child = parent;
+  }
+  return false;
 }
 
 bool _underTooltip(Offset at, _Screen screen) =>
@@ -682,6 +704,19 @@ List<_Control> _pick(String name, _Screen screen, List<_Control> from) {
         if (control.label == label) control,
     ];
   }
+  bool means(_Control control) => switch (name.split(':')) {
+        ['key', ...] => 'key:${control.key}' == name,
+        ['row', ...] => control.row && 'row:${control.label}' == name,
+        ['tile', ...] =>
+          control.role == 'tile' && 'tile:${control.label}' == name,
+        _ => control.label == name,
+      };
+  final exact = [
+    for (final control in from)
+      if (means(control)) control,
+  ];
+  // A player may have named something "Phase@2" or "Left::Right".
+  if (exact.isNotEmpty) return exact;
   if (RegExp(r'^(.+)@(\d+)$').firstMatch(name) case final match?) {
     final alike = _pick(match[1]!, screen, from);
     final n = int.parse(match[2]!);
@@ -707,17 +742,7 @@ List<_Control> _pick(String name, _Screen screen, List<_Control> from) {
         if (control.label == inner || 'key:${control.key}' == inner) control,
     ];
   }
-  bool means(_Control control) => switch (name.split(':')) {
-        ['key', ...] => 'key:${control.key}' == name,
-        ['row', ...] => control.row && 'row:${control.label}' == name,
-        ['tile', ...] =>
-          control.role == 'tile' && 'tile:${control.label}' == name,
-        _ => control.label == name,
-      };
-  return [
-    for (final control in from)
-      if (means(control)) control,
-  ];
+  return [];
 }
 
 /// Where [name] is, or why it can't be used.
