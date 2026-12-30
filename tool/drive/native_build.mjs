@@ -3,6 +3,7 @@
 // own Dart code, assets and hook libraries, so its own code runs from the
 // first frame, with its own server's address.
 
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -22,6 +23,18 @@ const tools = [
   "clang --version", "cmake --version", "rustc +stable -vV", "pkg-config --modversion gtk+-3.0 epoxy glib-2.0",
 ];
 const settings = ["CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "RUSTFLAGS", "CARGO_BUILD_TARGET"];
+
+/// What each file the native build reads holds now, by its name in [repo].
+export function nativeSources(repo, also = []) {
+  const listed = execFileSync("git", ["ls-files", "-z", "-co", "--exclude-standard", "--", ...sources, ...also], { cwd: repo, encoding: "utf8" });
+  const holds = new Map();
+  for (const name of [...new Set(listed.split("\0").filter(Boolean))].sort()) {
+    const file = path.join(repo, name);
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (stat !== undefined) holds.set(name, hash(stat.isSymbolicLink() ? fs.readlinkSync(file) : fs.readFileSync(file)));
+  }
+  return holds;
+}
 
 /// Gets a borrowed app ready to start in [repo], or says to build it. [run]
 /// runs a program there and answers { code, text }; [defines] are the
@@ -48,16 +61,8 @@ export async function nativeBuild({ repo, home, flutter, defines, run }) {
   /// What the native build would read now, the name that gives it in the
   /// store, and when its files last changed.
   async function look() {
-    const listed = await must("git", ["ls-files", "-z", "-co", "--exclude-standard", "--", ...sources]);
-    const inputs = {};
-    const times = [];
-    for (const name of [...new Set(listed.split("\0").filter(Boolean))].sort()) {
-      const file = at(name);
-      const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-      if (stat === undefined) continue;
-      inputs[name] = hash(stat.isSymbolicLink() ? fs.readlinkSync(file) : fs.readFileSync(file));
-      times.push(`${name} ${stat.mtimeMs}`);
-    }
+    const inputs = Object.fromEntries(nativeSources(repo));
+    const times = Object.keys(inputs).map((name) => `${name} ${fs.lstatSync(at(name), { throwIfNoEntry: false })?.mtimeMs}`);
     for (const tool of tools) inputs[tool] = (await run(...split(tool), { quiet: true })).text;
     for (const name of settings) inputs[name] = process.env[name] ?? "";
     inputs["Flutter's engine"] = version.engineRevision;

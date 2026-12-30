@@ -5,11 +5,14 @@ import path from "node:path";
 /// doesn't.
 export const breaks = ({ kind }) => kind !== "report";
 
+const between = "between commands";
+const anew = "tool/drive/app down, then up";
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /// The daemon's side of tool/drive/app: one app that stays open and takes
 /// steps, and what went wrong in it since it opened.
-export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
+export function liveSession({ repo, load, builtFrom, newRun, settingsFor, app, words }) {
   let live = null;
 
   /// Opens the session signed in, or answers how the open one is.
@@ -18,11 +21,11 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
       if (account !== undefined && account !== live.account) {
         return { problem: `The session here is signed in as ${live.account}.`, next: "tool/drive/app down, then up again" };
       }
-      if (size !== undefined) {
-        await step({ resize: size });
-        live.size = size;
-      }
-      return { attached: true, ...status() };
+      await refresh();
+      if (live.stuck !== null) return { problem: live.stuck, next: anew };
+      const problem = size === undefined ? null : await resize(size);
+      if (problem !== null) return { problem, next: live.crash === null ? "tool/drive/app status" : "tool/drive/app up" };
+      return status(true);
     }
     const run = newRun("-live");
     live = null;
@@ -32,59 +35,86 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
       { keep: false },
     );
     if (problem !== null) return { problem: `${problem}\n${words()}`, next: "fix it, then tool/drive/app up" };
-    live = { ...run, account: account ?? "player", size: size ?? [1600, 900], loaded, errors: [], crash: null, shots: 0 };
+    live = { ...run, account: account ?? "player", size: null, loaded, errors: [], told: 0, crash: null, stuck: null, shots: 0 };
     const ready = Date.now() + 60_000;
-    while ("error" in (await call({}))) {
+    let first;
+    while ("error" in (first = await call({}))) {
       if (app().exited || Date.now() > ready) {
         live = null;
-        return { problem: `The app never answered:\n${words()}`, next: "tool/drive/app down, then up again" };
+        return { problem: `The app never answered:\n${words()}`, next: anew };
       }
       await sleep(100);
     }
+    keep([...first.earlier, ...first.errors], "starting");
     for (const opening of [
       { waitAppReady: 60 },
       // The welcome tour covers a new player's library.
       { tapIcon: "x", optional: true },
-      { resize: live.size },
+      { resize: size ?? [1600, 900] },
       { signIn: true },
       ...(live.account === "player" ? [{ waitText: "Executes", seconds: 30 }] : []),
       { waitStill: 10 },
     ]) {
-      const { failed } = await step(opening);
+      const failed = "resize" in opening ? await resize(opening.resize) : (await step(opening)).failed;
       if (failed !== null) {
         const log = live?.log;
         live = null;
         return { problem: `The app opened, but ${failed}`, next: `read ${log}` };
       }
     }
-    return { native, ...status() };
+    return { native, ...status(true) };
   }
 
-  async function call(request) {
-    const answer = await app().flutter.extension("ext.icarus.drive", { request: JSON.stringify(request) });
-    return "error" in answer ? answer : answer.result;
+  /// Answers why the window isn't [size] now, or null.
+  async function resize(size) {
+    const { failed } = await step({ resize: size });
+    if (failed !== null) return `the window wasn't resized: ${failed}`;
+    return `${live.size}` === `${size}` ? null : `the window is ${live.size.join("x")}, and didn't become ${size.join("x")}`;
+  }
+
+  /// Asks the app, and waits for as long as it shows signs of life and
+  /// [longest] isn't over. Then the session is stuck until the answer comes.
+  async function call(request, { longest = 60_000, during = between } = {}) {
+    const mine = live;
+    const send = (asked) => app().flutter.extension("ext.icarus.drive", { request: JSON.stringify(asked) });
+    const answering = send(request).then((answer) => ("error" in answer ? answer : answer.result));
+    const end = Date.now() + longest;
+    const silent = `The app isn't answering${request.step === undefined ? "" : `. It was taking ${during}`}`;
+    let stuck = null;
+    while (stuck === null) {
+      const answer = await Promise.race([answering, sleep(Math.min(5000, end - Date.now()))]);
+      if (answer !== undefined) return answer;
+      if (Date.now() >= end) stuck = request.step === undefined ? silent : `The app answers, but after ${Math.round(longest / 1000)} s it hasn't finished ${during}`;
+      else if ((await Promise.race([answering, send({ alive: true }), sleep(15_000)])) === undefined) stuck = silent;
+    }
+    mine.stuck = stuck;
+    answering.then((answer) => {
+      mine.stuck = null;
+      if (!("error" in answer)) keep([...answer.earlier, ...answer.errors], during, mine);
+    });
+    return { error: stuck };
   }
 
   /// Numbers [errors] for the whole session.
-  function keep(errors, during) {
+  function keep(errors, during, session = live) {
     return errors.map((error) => {
-      const kept = { n: live.errors.length + 1, ...error, during };
-      live.errors.push(kept);
+      const kept = { n: session.errors.length + 1, ...error, during };
+      session.errors.push(kept);
       return kept;
     });
   }
 
-  async function step(asked) {
-    const said = JSON.stringify(asked);
-    const answer = await call({ step: asked });
+  async function step(asked, said = wordsFor(asked)) {
+    const answer = await call({ step: asked }, { longest: patience(asked), during: said });
     if ("error" in answer) {
-      for (let waited = 0; waited < 3000 && !app().exited; waited += 50) await sleep(50);
-      if (!app().exited) return { failed: `the app didn't answer: ${answer.error}`, errors: [], busy: null };
+      for (let waited = 0; live.stuck === null && waited < 3000 && !app().exited; waited += 50) await sleep(50);
+      if (!app().exited) return { failed: live.stuck ?? `the app didn't answer: ${answer.error}`, errors: [] };
       live.crash = { during: said, words: words() };
-      return { failed: "the app stopped", errors: [], busy: null };
+      return { failed: "the app stopped", errors: [] };
     }
-    keep(answer.earlier, "between commands");
-    return { failed: answer.failed, refused: answer.refused, errors: keep(answer.errors, said), busy: answer.busy };
+    keep(answer.earlier, between);
+    live.size = answer.size;
+    return { failed: answer.failed, skipped: answer.skipped, errors: keep(answer.errors, said), busy: answer.busy };
   }
 
   /// Takes [steps] in order. Stops at the first that fails or breaks
@@ -93,16 +123,20 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
     if (live === null) return { problem: "No live session is up in this checkout.", next: "tool/drive/app up" };
     if (live.crash === null && app().exited) live.crash = { during: "nothing; it stopped between commands", words: words() };
     if (live.crash !== null) return { crash: live.crash, next: "tool/drive/app up" };
+    await refresh(20_000);
+    if (live.stuck !== null) return { problem: `${live.stuck}. No step was taken.`, next: anew };
     const results = [];
     for (const asked of steps) {
       const begun = Date.now();
       const shot = "look" in asked ? shotPath(asked.look) : null;
-      const result = await step(shot === null ? asked : { shot });
-      // A refused step may hold a password.
-      results.push({ asked: result.refused ? Object.keys(asked)[0] : asked, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
+      const said = shot === null ? wordsFor(asked) : `look ${asked.look}`.trim();
+      const result = await step(shot === null ? asked : { shot }, said);
+      results.push({ said, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
       if (result.failed !== null || result.errors.some(breaks)) break;
     }
-    return { results, untried: steps.length - results.length, ...status() };
+    const now = status(true);
+    const own = new Set(results.flatMap(({ errors }) => errors));
+    return { results, earlier: now.errors.untold.filter((error) => !own.has(error)), untried: steps.length - results.length, ...now };
   }
 
   /// A shot of older code than the files on disk says so in its name.
@@ -112,8 +146,8 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
   }
 
   function code() {
-    const now = sources();
-    const edited = [...new Set([...now.keys(), ...live.loaded.keys()])].filter((name) => now.get(name) !== live.loaded.get(name));
+    const changed = (before, now) => [...now.keys(), ...before.keys()].filter((name) => now.get(name) !== before.get(name));
+    const edited = [...new Set([...changed(app().builtFrom, builtFrom()), ...changed(live.loaded, sources())])];
     return { state: edited.length === 0 ? "current" : "edited", edited };
   }
 
@@ -134,22 +168,41 @@ export function liveSession({ repo, load, newRun, settingsFor, app, words }) {
     return times;
   }
 
-  /// Collects what went wrong since the last command. An app too stuck to say
-  /// doesn't hold up whoever asked.
-  async function refresh() {
-    if (live === null || live.crash !== null || app().exited) return;
-    const told = call({}).then((answer) => {
-      if (live !== null && !("error" in answer)) keep([...answer.earlier, ...answer.errors], "between commands");
-    });
-    await Promise.race([told, sleep(1000)]);
+  /// Collects what went wrong since the last command, from an app that
+  /// answers within [longest].
+  async function refresh(longest = 3000) {
+    if (live === null || live.crash !== null || live.stuck !== null || app().exited) return;
+    const answer = await call({}, { longest });
+    if (!("error" in answer)) keep([...answer.earlier, ...answer.errors], between);
   }
 
-  function status() {
+  /// How the session is. [tells] means whoever asked is shown every error
+  /// nobody was shown yet.
+  function status(tells = false) {
     if (live === null) return null;
-    const { account, size, errors, crash, out, log } = live;
+    const { account, size, errors, crash, stuck, out, log } = live;
     const stopped = crash !== null || app().exited;
-    return { account, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3) }, stopped, crash, out, log };
+    const untold = errors.slice(live.told);
+    if (tells) live.told = errors.length;
+    return { account, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3), untold }, stopped, stuck, crash, out, log };
   }
 
   return { up, take, refresh, status };
+}
+
+/// [step] as it is shown and kept. What is typed could be a password, so it
+/// is left out.
+function wordsFor(step) {
+  return JSON.stringify(step, (key, value) => (/^type/i.test(key) ? "…" : value));
+}
+
+/// How long [step] may take: longer than any step waits by itself, and what
+/// it asks to wait on top.
+function patience(step) {
+  let longest = 330_000;
+  JSON.stringify(step, (key, value) => {
+    if (/^(wait|soak|seconds)/.test(key) && typeof value === "number") longest += value * 1000;
+    return value;
+  });
+  return longest;
 }
