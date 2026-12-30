@@ -135,9 +135,31 @@ Future<void> _readLook(Map<String, dynamic>? before) async {
   _look = _lookNow();
   if (before == null || _look == null) return;
   final passing = (before['passing'] as List).cast<String>();
-  if (listEquals(_look!['passing'] as List<String>, passing)) return;
+  if (!listEquals(_look!['passing'] as List<String>, passing)) {
+    _noteFresh(_look!['passing'] as List<String>, before);
+    await _awaitWhatPasses(passing, before);
+  }
+  _look?['missed'] = [
+    for (final one in _fresh)
+      if (!(_look!['passing'] as List<String>).contains(one)) one,
+  ];
+}
+
+/// Messages and tooltips the session before the edit had never shown.
+final _fresh = <String>{};
+
+void _noteFresh(List<String> now, Map<String, dynamic> before) =>
+    _fresh.addAll(now.where((one) =>
+        RegExp('^the (message|tooltip)').hasMatch(one) &&
+        !(before['passing'] as List).contains(one) &&
+        !(before['seen'] as List).contains(one)));
+
+Future<void> _awaitWhatPasses(
+  List<String> passing,
+  Map<String, dynamic> before,
+) async {
   try {
-    await _waitUntilPassed(passing, {...(before['seen'] as List).cast()});
+    await _waitUntilPassed(passing, before);
   } catch (error) {
     // The picture is taken without it, and says what it couldn't tell.
     _log('LOOK not awaited: ${_lines('$error', 1, '')}');
@@ -156,20 +178,20 @@ Map<String, Object?>? _lookNow() {
   }
 }
 
-/// Waits until what passes is as it was in [before], for as long as a message
-/// stays. One that isn't among what was [seen] then is new, so it isn't waited
-/// out: the picture is there to show it.
-Future<void> _waitUntilPassed(List<String> before, Set<String> seen) async {
+/// Waits until only [passing] is there, as it was [before], for as long as a
+/// message stays. A new one isn't waited out: the picture is there to show it.
+Future<void> _waitUntilPassed(
+  List<String> passing,
+  Map<String, dynamic> before,
+) async {
   final waited = Stopwatch()..start();
   final added = Stopwatch();
   while (waited.elapsed < const Duration(seconds: 4) &&
       added.elapsed < const Duration(seconds: 1)) {
     final now = _passing();
-    if (listEquals(now, before)) break;
-    if (now.any((one) =>
-        RegExp('^the (message|tooltip)').hasMatch(one) &&
-        !before.contains(one) &&
-        !seen.contains(one))) {
+    if (listEquals(now, passing)) break;
+    _noteFresh(now, before);
+    if (now.any(_fresh.contains)) {
       // The second is for the rest of the screen to come to rest.
       if (_restless) break;
       added.start();
@@ -215,8 +237,14 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     failed = _refusal(step);
     if (failed == null) {
       settles = request['settle'] != false;
+      final before = ((request['look'] as Map?)?['before'] as Map?)
+          ?.cast<String, dynamic>();
+      _fresh.clear();
+      if (before != null && _notStill() != null) {
+        _noteFresh([...?_lookNow()?['passing'] as List<String>?], before);
+      }
       _restless = request['still'] == true &&
-          !await _settle(const Duration(seconds: 2));
+          !await _settle(Duration(seconds: _fresh.isEmpty ? 2 : 1));
       final from = _entries.length;
       _patience = Duration(seconds: (request['patience'] ?? 0) as int);
       if (_shortcut(step) == 'jump' && step['path'] != 'jump') {

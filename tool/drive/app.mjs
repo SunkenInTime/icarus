@@ -219,7 +219,7 @@ function tellPictures({ shots, withMain, filmed, out, start, opened, recording, 
         say(`  changed    ${pairs.map(({ name }) => name).join(", ")}: ${file}`);
         for (const { name, notes } of pairs) for (const note of notes) say(`    ${name}: ${note}`);
       }
-      for (const { name, ages } of same) say(`  unchanged  ${name}${ages ? ", apart from how long ago it says something was" : ""}`);
+      for (const { name, ages, notes } of same) for (const words of [`  unchanged  ${name}${ages ? ", apart from how long ago it says something was" : ""}`, ...notes.map((note) => `    ${name}: ${note}`)]) say(words);
       for (const { name, why } of alone) say(`  NO BEFORE  ${name}: ${why}`);
       say(`  paste      ${markdown}`);
     } catch (error) {
