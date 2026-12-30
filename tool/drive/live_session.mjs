@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { film } from "./film.mjs";
+import { comparedWithMain } from "./pictures.mjs";
 import { reloadDoubts } from "./reload_doubt.mjs";
 
 /// Whether [error] fails the step it came with. What the app only logged
@@ -15,6 +18,14 @@ const sleep = (ms, value) => new Promise((resolve) => setTimeout(resolve, ms, va
 
 /// A line in a recording that only tells something. A step can have a note too.
 const onlyNote = (entry) => Object.keys(entry).length === 1 && "note" in entry;
+
+/// What the [steps] so far do, looks aside. A look keeps it, to tell later
+/// whether someone edited them.
+const madeOf = (steps) =>
+  createHash("sha256")
+    .update(JSON.stringify(steps.filter((entry) => !onlyNote(entry) && !("look" in entry)).map(withoutNote)))
+    .digest("hex")
+    .slice(0, 12);
 
 /// [entry] as the app takes it, without someone's note.
 const withoutNote = ({ note, ...step }) => (Object.keys(step).length === 0 ? { note } : step);
@@ -64,16 +75,23 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     live = null;
     const loaded = sources();
     const atRestart = dartSources();
+    const old = comparedWithMain(repo);
     keys = stableKeys(atRestart);
     const { problem, native } = await load(
       { ...settingsFor({ ...run, account: login }), ICARUS_DRIVE_LIVE: "1" },
       { keep: false },
     );
     if (problem !== null) return { problem: `${problem}\n${words()}`, next: "fix it, then tool/drive/app up" };
-    live = { ...run, account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [] };
+    live = { ...run, old: stillAs(loaded, old), account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [], seen: new Set() };
     lap("restart");
     const opened = await open(size ?? [1600, 900], filled).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
     lap("sign-in");
+    // The first step is compared with this.
+    if (opened === null && folder === "-live") {
+      const { inspect: screen, earlier = [], errors = [] } = await call({ inspect: "all" });
+      keep([...earlier, ...errors], "starting");
+      live.screen = screen ?? undefined;
+    }
     if (opened === null) return { native, ...status() };
     live = null;
     return opened;
@@ -128,6 +146,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     let deployed;
     try {
       deployed = deploy();
+      // It stays on the server, also when the app then can't load the rest.
+      if (deployed) differs(["convex/"]);
     } catch (error) {
       return { refused: `convex/ doesn't deploy, and nothing was reloaded:\n${String(error.message).slice(-1500)}`, next: "fix it, then reload again" };
     }
@@ -154,8 +174,10 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       let added = [];
       if (result === 0) {
         keys = stableKeys(text);
+        differs(changed(live.loaded, loaded));
         live.loaded = loaded;
         live.loadedBy = "reload";
+        live.old = stillAs(loaded, live.old);
         // What an edit made stays, also when the edit is taken back.
         const known = live.doubts;
         const same = (a) => (b) => a.file === b.file && a.why === b.why && a.name === b.name;
@@ -207,6 +229,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     markMissed();
     const loaded = sources();
     const atRestart = dartSources();
+    const old = comparedWithMain(repo);
     live.restarts++;
     live.log = path.join(live.out, `main-${live.restarts + 1}.log`);
     const { problem } = await load({ ...settingsFor({ ...live, account: live.login }), ICARUS_DRIVE_LIVE: "1" }, { keep: true });
@@ -215,7 +238,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       return unusable();
     }
     keys = stableKeys(atRestart);
-    Object.assign(live, { loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined, recording: null, taken: null, from: "restart" });
+    Object.assign(live, { old: stillAs(loaded, old), loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined, recording: null, taken: null, astray: null, from: "restart" });
     const opened = await open(size);
     if (opened !== null) {
       live.broken = `The last restart failed. ${opened.problem}`;
@@ -295,7 +318,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     live.size = answer.size;
     const before = live.screen;
     live.screen = answer.inspect;
-    return { failed: answer.failed, skipped: answer.skipped, notes: answer.notes ?? [], shortcut: answer.shortcut, errors: [...(asked === null ? own : []), ...keep(answer.errors, said)], busy: answer.busy, changed: changes(before, answer.inspect) };
+    for (const words of [...(answer.inspect?.messages ?? []).map((message) => `the message "${message}"`), ...(answer.look?.passing ?? [])]) live.seen.add(words);
+    return { failed: answer.failed, skipped: answer.skipped, look: answer.look, notes: answer.notes ?? [], shortcut: answer.shortcut, errors: [...(asked === null ? own : []), ...keep(answer.errors, said)], busy: answer.busy, changed: changes(before, answer.inspect) };
   }
 
   /// What is on screen, by the frozen contract: version 1.
@@ -332,12 +356,19 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       const begun = Date.now();
       const shot = "look" in asked ? shotPath(asked.look) : null;
       live.stepping = true;
-      const result = await step(shot === null ? asked : { shot }, said);
+      const result = await step(shot === null ? asked : { shot }, said, shot === null ? {} : { look: true });
       live.stepping = false;
       if (result.unsure) record({ unknown: said, why: result.failed });
       else if (result.failed !== null) record({ note: `failed, and isn't repeated: ${said}` });
       else if (result.skipped) record({ note: `skipped, and isn't repeated: ${said}` });
-      else record(noted);
+      else if (shot === null) record(noted);
+      else {
+        const as = asBefore(shot, result.look);
+        record({ ...noted, ...as });
+        if (as.notBefore && !as.exploring) result.notes = [...result.notes, `no before picture: ${as.notBefore}. For one, tool/drive/app up --fresh and take the steps again`];
+      }
+      // A wait changes nothing itself.
+      if ((result.failed !== null || result.skipped) && !/^wait/.test(Object.keys(asked)[0]) && !result.changed?.nothing) live.astray = said;
       if (!result.unsure && app().exited) ended();
       results.push({ said, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
       if (result.failed !== null || result.errors.some(breaks)) break;
@@ -345,6 +376,30 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const now = status();
     const own = new Set(results.flatMap(({ errors }) => errors));
     return { results, earlier: now.errors.untold.filter((error) => !own.has(error)), untried: steps.length - results.length, ...now };
+  }
+
+  /// [old], how the files compared with main when a load began, unless one
+  /// changed since: then it isn't known which of the two was loaded.
+  function stillAs(loaded, old) {
+    // The app itself can be of an earlier build than the files.
+    const during = [...changed(loaded, sources()), ...changed(app().builtFrom, builtFrom())];
+    return during.length === 0 ? old : { ...old, changed: [...(old.changed ?? []), ...during] };
+  }
+
+  /// Notes that what runs isn't main's code because of [files].
+  function differs(files) {
+    if (files.length > 0) live.old = { ...live.old, changed: [...new Set([...(live.old.changed ?? []), ...files])] };
+  }
+
+  /// What makes a look a before picture: the app ran main's own code, and a
+  /// replay gets to the same place. Edits it hasn't loaded don't matter.
+  function asBefore(shot, look) {
+    const { base, changed: edits, problem } = live.old;
+    if (problem) return { notBefore: problem };
+    if (edits.length > 0) return { notBefore: `the app already ran code that differs from main when it was taken, in ${edits[0]}${edits.length > 1 ? ` and ${edits.length - 1} more` : ""}`, exploring: true };
+    if (live.from !== "seed") return { notBefore: "the recording didn't begin with a new library, so what was done before it may show" };
+    if (live.astray) return { notBefore: `a step before it failed or was skipped after something had changed, and isn't repeated: ${live.astray}` };
+    return { before: shot, of: base, after: madeOf(live.taken ?? []), ...look, seen: [...live.seen] };
   }
 
   /// The app stopped and nobody asked it to. During a step, the step says so.
@@ -366,7 +421,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
 
   /// Plays a recording from a clean start, with the closing checks. Stops at
   /// the first step that can't be repeated and leaves the app there.
-  async function replay({ file }) {
+  async function replay({ file, filmed = false }) {
     await reopening;
     const recording = file ?? (live === null ? newestRecording() : live.recording);
     if (!recording) return { refused: "nothing has been recorded since the session last started", next: "take some steps with tool/drive/app do" };
@@ -399,22 +454,24 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const wrong = [];
     const seen = { setup: 0, jump: 0 };
     let played = 0;
+    const camera = filmed && steps.length > 0 ? await startFilm().catch((error) => ({ stop: async () => ({ problem: `the camera didn't start: ${error.message}` }) })) : null;
     for (const entry of steps) {
       if ("unknown" in entry) {
         if (entry.why) wrong.push(`step ${played + 1} can't be repeated, because it isn't known how it went: ${entry.unknown} (${entry.why})`);
-        else wrong.push(`${entry.unknown} after step ${played} while this was recorded`);
+        else wrong.push(`${entry.unknown} after step ${played} while this was recorded: fix that first, then take the steps again for a new recording`);
         break;
       }
-      const result = await repeat(entry);
-      const said = wordsFor(entry);
+      const result = await repeat(entry, steps.slice(0, steps.indexOf(entry)));
+      const said = "look" in entry ? `look ${entry.look}`.trim() : wordsFor(entry);
       if (result.failed !== null) wrong.push(`step ${played + 1} failed: ${said}\n  ${result.failed}`);
       else if (result.skipped) wrong.push(`step ${played + 1} was skipped: ${said}\n  ${result.skipped}`);
       else played++;
       if (result.shortcut) seen[result.shortcut]++;
       if (wrong.length > 0 || live.errors.some(breaks)) break;
     }
+    const reel = filmed ? await (camera?.stop() ?? { problem: "the recording has no steps" }) : undefined;
     lap("steps");
-    const told = () => ({ timing, recording, from: asked.from, steps: steps.length, played, seen, leftOut: asked.steps.filter((entry) => onlyNote(entry) && /^(failed|skipped),/.test(entry.note)).length, wrong, shots: live.shotsTaken });
+    const told = () => ({ filmed: reel, withMain: { problem: live.old.problem, edited: (live.old.changed ?? []).length > 0 }, timing, recording, from: asked.from, steps: steps.length, played, seen, leftOut: asked.steps.filter((entry) => onlyNote(entry) && /^(failed|skipped),/.test(entry.note)).length, wrong, shots: live.shotsTaken });
     if (steps.length === 0) wrong.push("the recording has no steps");
     if (played < steps.length || wrong.length > 0) return { ...status(), ...told(), clean: false };
     // What the last step set going can still go wrong.
@@ -446,12 +503,34 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
 
   /// Takes one recorded step. What moves is waited for before each picture and
   /// press, and not after each step: a wait has its own condition and limit.
-  async function repeat(entry) {
+  async function repeat(entry, earlier) {
     const waits = Object.keys(entry).some((key) => /^wait[A-Z]/.test(key));
     const shot = "look" in entry ? shotPath(entry.look) : null;
-    const result = await step(shot === null ? entry : { shot }, wordsFor(entry), { ...blind, patience: 10, still: !waits, settle: false, compare: !waits });
-    if (shot !== null && result.failed === null) live.shotsTaken.push(shot);
+    const { of, ages: wasAges, passing: wasPassing, exploring } = entry;
+    const moved = of !== undefined && of !== live.old.base;
+    const before = moved ? undefined : entry.before;
+    const look = shot === null ? {} : { look: true, passing: before && wasPassing, seen: entry.seen };
+    const result = await step(shot === null ? entry : { shot }, wordsFor(entry), { ...blind, patience: 10, still: !waits, settle: false, compare: !waits, ...look });
+    if (shot !== null && result.failed === null) {
+      const notBefore = moved ? `it is of ${of.slice(0, 9)}, and this branch has a newer main in it now` : (entry.notBefore ?? "the recording doesn't say what code it was taken of");
+      live.shotsTaken.push({ exploring, name: entry.look || path.basename(shot).replace(/(\.OLD-CODE|\.DOUBTFUL)?\.png$/, ""), file: shot, before, of, ...result.look, wasAges, wasPassing, notBefore, stepsEdited: entry.after !== madeOf(earlier) });
+    }
     return result;
+  }
+
+  /// Films the app's window until it is stopped.
+  async function startFilm() {
+    const { error, window: [x, y] = [] } = await call({ track: true });
+    if (error) throw new Error(error);
+    const [width, height] = live.size;
+    const file = path.join(live.out, "film.mkv");
+    const camera = film({ display: app().display, x, y, width, height, file });
+    return {
+      async stop() {
+        const { track = [] } = app().exited ? {} : await call({ track: false });
+        return { file, track, ...(await camera.stop()) };
+      },
+    };
   }
 
   /// A shot that may not show all of the code on disk says so in its name.

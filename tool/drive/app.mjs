@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { makeFilm, present } from "./pictures.mjs";
 import { breaks } from "./live_session.mjs";
 import { ask, down, repo, sessions, start } from "./local.mjs";
 
@@ -13,7 +14,7 @@ Keeps Icarus open and signed in, against a throwaway server on this machine
   tool/drive/app look [LABEL]
   tool/drive/app reload [--restart]
   tool/drive/app record
-  tool/drive/app replay [FILE]
+  tool/drive/app replay [FILE] [--film]
   tool/drive/app status [--all]
   tool/drive/app down
 
@@ -50,9 +51,17 @@ record  Forgets the steps so far and starts a new recording here. Recording
         is always on; up --fresh and reload --restart start a new one too.
         Every other step you take is in it, also those before a plain reload.
 replay  Plays the recording from a fresh start, with the checks a script ends
-        with. This is the final proof. FILE
-        is a recording, plain JSON to read and edit; without it, the newest.
+        with. This is the final proof. FILE is a recording, plain JSON to read
+        and edit; without it, the newest.
         A step that fails or is skipped is never CLEAN.
+        A look taken on main's code before you edited is put next to the same
+        look now, and evidence.md holds the pairs for the pull request. It says
+        NO BEFORE, and why, when the earlier picture isn't of main's code, or
+        of another state: the recording must begin with up or up --fresh.
+        Before a look, it waits up to 4 seconds for messages and tooltips to be
+        as they were, and names those that still aren't.
+        --film adds a film of the steps, about a second slower. Nothing is
+        uploaded.
 status  How the session is, even while a command runs. --all: every session
         on this machine.
 down    Closes it. Shots, logs and recordings stay in build/drive-local/runs.
@@ -141,8 +150,10 @@ async function record() {
 }
 
 async function replay(args) {
+  const filmed = args.includes("--film");
+  args = args.filter((word) => word !== "--film");
   if (args.length > 1 || args[0]?.startsWith("--")) throw new Refused(unknown, `replay takes one FILE, not ${args.join(" ")}`, "tool/drive/app --help");
-  const now = await starting("replay", { file: args[0] && path.resolve(args[0]), said: "replay" }, "still playing");
+  const now = await starting("replay", { file: args[0] && path.resolve(args[0]), filmed, said: "replay" }, "still playing");
   if (now.refused) throw new Refused(failed, now.refused, now.next);
   if (now.crash && now.wrong === undefined) return crashed(now.crash);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
@@ -161,14 +172,37 @@ async function replay(args) {
   if (uncompared.length > 0) say(`  not compared with the server: ${uncompared.map(({ name }) => quoted(name)).join(", ")}`);
   if (leftOut > 0) say(`  ${count(leftOut, "step", "steps")} failed or ${leftOut === 1 ? "was" : "were"} skipped while recording, and ${leftOut === 1 ? "isn't" : "aren't"} repeated`);
   if (now.from !== "seed") say(`  ${{ here: "the recording began in the middle of a session", used: "the recording began in a library that had been used before", restart: "the recording began after a restart", replay: "the recording began after a replay" }[now.from] ?? "it isn't known what the recording began from"}; earlier changes are not in it`);
-  for (const shot of now.shots) say(`  shot       ${shot}`);
+  for (const { file } of now.shots) say(`  shot       ${file}`);
   say(`  recording  ${now.recording}`);
   say(`  log        ${now.log}`);
   say(`  took       ${now.timing.join(", ")}`);
+  tellPictures(now, clean);
   if (now.stopped && now.crash) return crashed(now.crash);
   if (now.stuck) return stuck();
   say(now.reopening ? "the app is opening again, at the library with these steps done; the next command waits for it" : "the session is where the replay stopped");
   return clean ? worked : failed;
+}
+
+/// Makes the pictures for a pull request, and says where they are. Whatever
+/// goes wrong here, the verdict stands.
+function tellPictures({ shots, withMain, filmed, out }, clean) {
+  const film = filmed ? makeFilm(filmed, out) : null;
+  if (shots.length === 0) say("  no pictures: no step is a look");
+  else if (withMain.problem) say(`  no before and after: ${withMain.problem}`);
+  else if (!withMain.edited) say("  no before and after: the code is still main's");
+  else {
+    try {
+      const { pairs, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS" });
+      say("pictures for the pull request:");
+      for (const { file, notes } of pairs) for (const words of [`  changed    ${file}`, ...notes.map((note) => `    ${note}`)]) say(words);
+      for (const { name, ages } of same) say(`  unchanged  ${name}${ages ? ", apart from how long ago it says something was" : ""}`);
+      for (const { name, why } of alone) say(`  NO BEFORE  ${name}: ${why}`);
+      say(`  paste      ${markdown}`);
+    } catch (error) {
+      say(`  no pictures: ${error.message}`);
+    }
+  }
+  if (film) say(film.file ? `  film       ${film.file}` : `  no film: ${film.problem}`);
 }
 
 /// Each session holds about 3.5 GB.

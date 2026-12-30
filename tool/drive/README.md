@@ -31,12 +31,22 @@ Edit `_rowHeight` in `lib/widgets/move_to_folder.dart`. Then:
 
     CLEAN, but no strategy was compared with the server: none was opened
       8 of 8 steps from a new account, no set-up steps, no jumps
+    pictures for the pull request:
+      changed    .../pair-1-menu.png
+      unchanged  moved
+      paste      .../evidence.md
 
 It does every step again on your new code, from a fresh start, and then checks
 what a script checks. So its pictures are the after pictures, and CLEAN is the
-proof. Open the pictures and look at them. When the change touches a strategy,
-open it in one of the steps: the line then ends
-`equal to the server's copy: 'Full board'`. Finish with `tool/drive/app down`.
+proof. When the change touches a strategy, open it in one of the steps: the line
+then ends `equal to the server's copy: 'Full board'`.
+
+Each look that changed is put next to its before picture, cropped to the change.
+Open these and look at them. A line below one names a message or tooltip that
+only one side has: decide whether that is your edit. `evidence.md` has it all as
+Markdown, with paths on this machine. Nothing is uploaded, because that publishes
+it. `replay --film` also makes a short film of the steps, for a change that
+moves. Finish with `tool/drive/app down`.
 
 **To explore,** or when the old code can't do the steps yet, load your edits into
 the open app. The screen stays as it is, and a look takes a second:
@@ -45,7 +55,8 @@ the open app. The screen stays as it is, and a look takes a second:
     tool/drive/app do look try
 
 Replay repeats those steps too. When you have wandered, go back to the library,
-`record`, and do only the steps you want proven.
+`record`, and do only the steps you want proven. Before pictures need a new
+library as well, so for those start over with `up --fresh`, before you edit.
 
 ### Commands
 
@@ -56,7 +67,7 @@ Replay repeats those steps too. When you have wandered, go back to the library,
 | `do STEP then STEP` | `tap`, `rtap`, `dtap`, `hover`, `drag A to B`, `scroll`, `type`, `key`, `wait`, `look`. Stops at the first failure. |
 | `look NAME` | A picture. Take one before you edit. |
 | `reload` | Load your edits, to explore. `--restart` when it says some of them aren't running. |
-| `replay` | Every step in the recording on your code, from a fresh start: the after pictures and the proof. `status` says how many steps there are and since when. |
+| `replay` | Every step in the recording on your code, from a fresh start: the proof, and before and after pictures. `--film` films it. `status` says how many steps there are and since when. |
 | `record` | Forget the steps so far, and record from here. |
 | `status`, `down` | How it is, and close it. |
 

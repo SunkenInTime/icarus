@@ -5,6 +5,8 @@ part of 'drive.dart';
 Future<void> _live(DriveHost host) async {
   if (!kDebugMode || !DriveHost.staysUp) return;
   FilePicker.platform = _NoDialog();
+  // A blinking cursor would make two pictures of the same thing differ.
+  EditableText.debugDeterministicCursor = true;
   await _begin(host);
   registerExtension('ext.icarus.drive', (_, parameters) async {
     final request = jsonDecode(parameters['request']!) as Map<String, dynamic>;
@@ -12,6 +14,135 @@ Future<void> _live(DriveHost host) async {
       jsonEncode(await answerLive(request)),
     );
   });
+}
+
+/// Where the pointer has been: when, x, y and whether it was pressed.
+final _track = <List<Object>>[];
+
+void _trackPointer(PointerEvent event) => _track.add([
+      DateTime.now().millisecondsSinceEpoch,
+      event.position.dx.round(),
+      event.position.dy.round(),
+      event.down,
+    ]);
+
+/// Starts or stops following the pointer for a film. Answers where it has
+/// been, and where the window is on the screen.
+Future<Map<String, Object?>> _followPointer(bool on) async {
+  final router = GestureBinding.instance.pointerRouter;
+  if (on) {
+    _track.clear();
+    router.addGlobalRoute(_trackPointer);
+  } else {
+    router.removeGlobalRoute(_trackPointer);
+  }
+  final window = await windowManager.getPosition();
+  return {
+    'track': _track,
+    'window': [window.dx.round(), window.dy.round()],
+  };
+}
+
+/// Where the words are that say how long ago something was, what they say, how
+/// they look, and where they begin or end to show when a dialog covers the rest:
+/// they change by themselves. What only dims the screen covers nothing.
+List<List<Object?>> _agesOnScreen() {
+  final age = RegExp(r'^(Just now|\d+ ?\w+ ago)$');
+  final texts = <(RenderBox, RichText)>[];
+  final dims = <RenderObject>[];
+  void visit(Element element) {
+    if (element.widget is ModalBarrier) {
+      if (element.findRenderObject() case final dim?) dims.add(dim);
+    }
+    if (element.widget case final RichText words
+        when age.hasMatch(words.text.toPlainText().trim())) {
+      if (_boxOf(element) case final box?) texts.add((box, words));
+      return;
+    }
+    element.visitChildElements(visit);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildElements(visit);
+  bool shows(RenderBox box, Offset at) {
+    final first = hitAt(at).firstOrNull;
+    return first != null &&
+        (isWithin(first, box) ||
+            isWithin(box, first) ||
+            dims.any((dim) => isWithin(first, dim)));
+  }
+
+  final found = <List<Object?>>[];
+  for (final (box, words) in texts) {
+    final rect = _rectOf(box);
+    final seen = [
+      for (var x = rect.left + 0.5; x < rect.right; x++)
+        if (shows(box, Offset(x, rect.center.dy))) x,
+    ];
+    if (seen.isEmpty) continue;
+    found.add([
+      rect.left,
+      rect.top,
+      rect.width,
+      rect.height,
+      words.text.toPlainText(),
+      '${words.text.style}',
+      seen.first < rect.left + 1 ? null : seen.first.ceil(),
+      seen.last > rect.right - 1.5 ? null : seen.last.floor(),
+    ]);
+  }
+  return found;
+}
+
+/// What is on screen for only a while, or only after one. A person pauses
+/// between steps and a replay doesn't, so two looks can differ by it alone.
+List<String> _passing() {
+  final screen = _readScreen();
+  final c = appProviderContainer;
+  return [
+    for (final words in screen.messages) 'the message "$words"',
+    for (final words in screen.tooltipWords) 'the tooltip "$words"',
+    for (final scope in screen.scopes) 'an open $scope',
+    if (screen.route == 'editor' &&
+        !_syncMayBeOld &&
+        c.exists(cloudSyncStatusProvider))
+      'the sync status "${c.read(cloudSyncStatusProvider).name}"',
+  ]..sort();
+}
+
+/// Set while a look is taken: its picture is compared with another one later.
+var _looking = false;
+Map<String, Object?>? _look;
+
+/// What to know about the frame a look is taken of. A look that can't be read
+/// is still a picture.
+Map<String, Object?>? _lookNow() {
+  try {
+    return {'ages': _agesOnScreen(), 'passing': _passing()};
+  } catch (error) {
+    _log('LOOK not read: ${_lines('$error', 1, '')}');
+    return null;
+  }
+}
+
+/// Waits until what passes is as it was in [before], for as long as a message
+/// stays. One that isn't among what was [seen] then is new, so it isn't waited
+/// out: the picture is there to show it.
+Future<void> _waitUntilPassed(List<String> before, Set<String> seen) async {
+  final waited = Stopwatch()..start();
+  final added = Stopwatch();
+  while (waited.elapsed < const Duration(seconds: 4) &&
+      added.elapsed < const Duration(seconds: 1)) {
+    final now = _passing();
+    if (listEquals(now, before)) break;
+    if (now.any((one) =>
+        RegExp('^the (message|tooltip)').hasMatch(one) &&
+        !before.contains(one) &&
+        !seen.contains(one))) {
+      added.start();
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  await _settle(const Duration(seconds: 2));
 }
 
 /// The log lines already told to the launcher.
@@ -23,6 +154,7 @@ var _told = 0;
 @visibleForTesting
 Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   if (request['alive'] == true) return {};
+  if (request['track'] case final bool on) return _followPointer(on);
   if (request['keys']
       case {'fixed': final List fixed, 'patterns': final List patterns}) {
     _stableKeys =
@@ -43,6 +175,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   String? failed;
   String? skipped;
   var settles = request['settle'] == true;
+  _look = null;
   if (request['step'] case final Map<String, dynamic> step) {
     _notes.clear();
     failed = _refusal(step);
@@ -55,7 +188,22 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
         _notes.add('this step jumps the mouse; tap, hover and drag move it as '
             'a hand does');
       }
-      await _take(step);
+      if (request
+          case {'passing': final List<dynamic> before, 'seen': final List seen}) {
+        try {
+          await _waitUntilPassed(
+              before.cast<String>(), {...seen.cast<String>()});
+        } catch (error) {
+          // The picture is taken without it, and says what it couldn't tell.
+          _log('LOOK not awaited: ${_lines('$error', 1, '')}');
+        }
+      }
+      _looking = request['look'] == true;
+      try {
+        await _take(step);
+      } finally {
+        _looking = false;
+      }
       failed = _said('FAIL', step, from);
       skipped = _said('SKIP', step, from);
     }
@@ -78,6 +226,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     'notes': [..._notes],
     if (request['steps'] == true) 'steps': [..._stepHandlers.keys],
     'size': [size.width.round(), size.height.round()],
+    if (_look case final look?) 'look': look,
     'earlier': earlier,
     'errors': _untold(),
     'busy': _notStill(),

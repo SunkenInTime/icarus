@@ -579,6 +579,7 @@ Future<PageTransitionState> _shot(String path) async {
         'use another name');
   }
   await _frames();
+  if (_looking) _look = _lookNow();
   final transition = appProviderContainer.read(transitionProvider);
   final view = RendererBinding.instance.renderViews.first;
   final layer =
