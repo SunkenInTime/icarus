@@ -34,8 +34,8 @@ export function reloadDoubts(before, now, scratch) {
       }
       const why = place.once ?? reach(place, is);
       if (why === null) continue;
-      const at = is.indexOf(place.declared) + 1;
-      found.set(place.declared, { file, line: why === open ? line : at || line, why });
+      const at = is.indexOf(place.declared) + 1 || is.findIndex((one) => new RegExp(`(?<![\\w$])${place.name}(?![\\w$])`).test(one)) + 1;
+      found.set(place.declared, { file, line: why === open ? line : at || line, why, name: place.shown });
     }
     doubts.push(...found.values());
   }

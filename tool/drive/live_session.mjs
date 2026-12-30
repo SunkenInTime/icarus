@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /// The daemon's side of tool/drive/app: one app that stays open and takes
 /// steps, and what went wrong in it since it opened.
-export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, settingsFor, app, words }) {
+export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, newRun, settingsFor, app, words }) {
   let live = null;
   let keys = null;
   let known = new Set();
@@ -32,6 +32,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       if (problem !== null) return { problem, next: live.crash === null ? "tool/drive/app status" : "tool/drive/app up" };
       return status();
     }
+    markMissed();
     const run = newRun("-live");
     live = null;
     const loaded = sources();
@@ -86,6 +87,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if (rebuild.length > 0) return { refused: `needs a rebuild: ${rebuild.slice(0, 3).join(", ")} changed`, next: "tool/drive/app down, then up. For final proof of a plugin change, delete build/linux/x64/debug in between, or use a new checkout: a build on top of an earlier one can keep the old plugin" };
     await refresh(20_000);
     if (live.stuck !== null) return { problem: live.stuck, next: anew };
+    markMissed();
     const edited = code().edited;
     let deployed;
     try {
@@ -120,7 +122,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
         live.loadedBy = "reload";
         // What an edit made stays, also when the edit is taken back.
         const known = live.doubts;
-        const same = (a) => (b) => a.file === b.file && a.why === b.why;
+        const same = (a) => (b) => a.file === b.file && a.why === b.why && a.name === b.name;
         const found = [...reloadDoubts(live.atRestart, text, scratch), ...reloadDoubts(live.lastLoaded, text, scratch), ...assetDoubts(loaded), ...known];
         live.doubts = found.filter((doubt, i) => found.findIndex(same(doubt)) === i);
         added = live.doubts.filter((doubt) => !known.some(same(doubt)));
@@ -154,6 +156,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       const why = closed.error ?? closed.failed;
       if (why) return { problem: live.stuck ?? `The library couldn't be closed, so the app wasn't restarted: ${why}`, next: anew };
     }
+    markMissed();
     const loaded = sources();
     const atRestart = dartSources();
     live.restarts++;
