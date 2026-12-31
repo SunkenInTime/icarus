@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DEFAULT_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SIZE_CAP_LINES = 1200;
+const NEAR_LIMIT_LINES = 20;
 const SIZE_BASELINE_PATH = "tool/file_size_baseline.json";
 const ENTRYPOINT_BASELINE_PATH = "tool/test_entrypoints_baseline.json";
 
@@ -317,6 +319,24 @@ export function checkFileSizes(root = DEFAULT_ROOT) {
     }
   }
   return violations;
+}
+
+function warnNearSizeLimit(root) {
+  let changed;
+  try {
+    const args = ["diff", "--name-only", "--diff-filter=d", "--merge-base", "origin/main"];
+    changed = execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    return; // CI's checkout has no origin/main to compare with.
+  }
+  const baseline = JSON.parse(readFileSync(join(root, SIZE_BASELINE_PATH), "utf8"));
+  for (const rel of changed.split("\n").filter(isSizeTracked)) {
+    const limit = baseline[rel] ?? SIZE_CAP_LINES;
+    const left = limit - lineCount(readFileSync(join(root, rel), "utf8"));
+    if (left >= 0 && left <= NEAR_LIMIT_LINES) {
+      console.warn(`Warning: ${rel} has ${left} lines left before its limit of ${limit}.`);
+    }
+  }
 }
 
 export function computeTestEntrypointCounts(root = DEFAULT_ROOT) {
@@ -1019,6 +1039,7 @@ function main() {
     console.error(`Unknown command: ${cmd}`);
     process.exit(2);
   }
+  warnNearSizeLimit(DEFAULT_ROOT);
   const violations = runAllChecks(DEFAULT_ROOT);
   if (violations.length > 0) {
     for (const v of violations) console.error(v);

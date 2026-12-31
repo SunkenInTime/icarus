@@ -240,6 +240,10 @@ final Map<String, _StepHandler> _storeSteps = {
     );
   },
   'storeExpect': (c, step, value, nth) async {
+    if (value == 'nothing') {
+      _cloudStore.onlyLooks = true;
+      return;
+    }
     final expected = await expectStrategy(
       c,
       value as Object,

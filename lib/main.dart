@@ -319,6 +319,7 @@ Future<void> main(List<String> args) async {
       final cloudBuildConfig = CloudBuildConfig.fromEnvironment(
         isReleaseMode: kReleaseMode,
       );
+      if (driveBuild) await refuseUnsafeDriveBuild(cloudBuildConfig);
 
       _startup.step('deep links');
       await registerDeepLinkProtocol('icarus');

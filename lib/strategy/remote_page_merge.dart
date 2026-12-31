@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' show min;
 
 import 'package:icarus/const/line_provider.dart';
@@ -14,12 +15,16 @@ List<T> mergeRemoteItems<T>({
   required List<T> incoming,
   required String Function(T item) idOf,
   required bool Function(String id) keep,
+  Object? Function(T item)? savedForm,
 }) {
   final currentById = {for (final item in current) idOf(item): item};
   final incomingIds = {for (final item in incoming) idOf(item)};
   final merged = [
     for (final item in incoming)
-      if (currentById[idOf(item)] case final onScreen? when keep(idOf(item)))
+      if (currentById[idOf(item)] case final onScreen?
+          when keep(idOf(item)) ||
+              savedForm != null &&
+                  savesTheSame(savedForm(onScreen), savedForm(item)))
         onScreen
       else
         item,
@@ -29,8 +34,15 @@ List<T> mergeRemoteItems<T>({
       merged.insert(min(index, merged.length), item);
     }
   }
-  return merged;
+  return merged.length == current.length &&
+          merged.indexed
+              .every((entry) => identical(entry.$2, current[entry.$1]))
+      ? current
+      : merged;
 }
+
+bool savesTheSame(Object? a, Object? b) =>
+    identical(a, b) || jsonEncode(a) == jsonEncode(b);
 
 /// The server's lineups ([remote]), except the ones the user is holding:
 /// those stay as the canvas ([local]) has them, as [mergeRemoteItems] keeps

@@ -227,7 +227,7 @@ class FolderProvider extends Notifier<String?> {
     }
     ref.invalidate(cloudFoldersProvider);
     ref.invalidate(cloudFolderTreeProvider);
-    ref.invalidate(cloudStrategiesProvider);
+    ref.invalidate(cloudStrategyListProvider);
     return result;
   }
 

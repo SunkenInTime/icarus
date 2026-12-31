@@ -44,6 +44,7 @@ void main() {
       final messages = <String>[];
       final container = _container(transport, messages);
       addTearDown(container.dispose);
+      container.listen(cloudStrategiesProvider, (_, __) {});
 
       await container.read(strategyProvider.notifier).duplicateStrategy(
             'source-strategy',
@@ -59,7 +60,8 @@ void main() {
       expect(args['publicId'], isA<String>());
       expect(args['publicId'], isNot('source-strategy'));
       expect(messages, isEmpty);
-      expect(transport.libraryListBuilds, 1, reason: 'the library refreshes');
+      await pumpEventQueue();
+      expect(transport.libraryListBuilds, 2, reason: 'the library refreshes');
     });
 
     test(
@@ -443,7 +445,7 @@ ProviderContainer _container(
     strategyOpQueueProvider.overrideWith(
       () => ops ?? _Ops(const StrategyOpQueueState(durableLoaded: true)),
     ),
-    cloudStrategiesProvider.overrideWith((ref) {
+    cloudStrategyListProvider.overrideWith((ref, _) {
       transport.libraryListBuilds += 1;
       return const Stream<List<CloudStrategyEntry>>.empty();
     }),

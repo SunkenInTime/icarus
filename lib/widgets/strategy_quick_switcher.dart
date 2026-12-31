@@ -551,6 +551,7 @@ class _StrategyQuickSwitcherState extends ConsumerState<StrategyQuickSwitcher> {
                     SizedBox(
                       width: _chevronWidth,
                       child: ShadIconButton.ghost(
+                        key: const ValueKey('strategy-quick-switcher-open'),
                         width: _chevronWidth,
                         height: double.infinity,
                         padding: EdgeInsets.zero,

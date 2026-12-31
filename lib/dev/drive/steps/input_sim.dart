@@ -273,7 +273,12 @@ Offset? _mouseAt;
 
 void _addMouse(int pointer, Offset at) {
   final binding = GestureBinding.instance;
-  final previous = _mouseAt;
+  // The machine's own mouse may have entered the window before the script
+  // began. It is the same device, and a debug build asserts on adding it twice.
+  final previous = _mouseAt ??
+      (RendererBinding.instance.mouseTracker.mouseIsConnected
+          ? Offset.zero
+          : null);
   if (previous != null) {
     binding.handlePointerEvent(
       PointerRemovedEvent(kind: PointerDeviceKind.mouse, position: previous),
@@ -450,7 +455,7 @@ Future<void> _drag(
             delta: at - last,
           ),
         );
-        last = at;
+        _mouseAt = last = at;
         await _frames(1);
       }
       for (final held in stepsAt[leg + 1] ?? const []) {
@@ -502,6 +507,44 @@ const _keys = {
     PhysicalKeyboardKey.altLeft,
     null,
   ),
+  'digit4': (LogicalKeyboardKey.digit4, PhysicalKeyboardKey.digit4, '4'),
+  'digit5': (LogicalKeyboardKey.digit5, PhysicalKeyboardKey.digit5, '5'),
+  'digit6': (LogicalKeyboardKey.digit6, PhysicalKeyboardKey.digit6, '6'),
+  'digit7': (LogicalKeyboardKey.digit7, PhysicalKeyboardKey.digit7, '7'),
+  'digit8': (LogicalKeyboardKey.digit8, PhysicalKeyboardKey.digit8, '8'),
+  'digit9': (LogicalKeyboardKey.digit9, PhysicalKeyboardKey.digit9, '9'),
+  'keyB': (LogicalKeyboardKey.keyB, PhysicalKeyboardKey.keyB, 'b'),
+  'keyG': (LogicalKeyboardKey.keyG, PhysicalKeyboardKey.keyG, 'g'),
+  'keyH': (LogicalKeyboardKey.keyH, PhysicalKeyboardKey.keyH, 'h'),
+  'keyI': (LogicalKeyboardKey.keyI, PhysicalKeyboardKey.keyI, 'i'),
+  'keyJ': (LogicalKeyboardKey.keyJ, PhysicalKeyboardKey.keyJ, 'j'),
+  'keyK': (LogicalKeyboardKey.keyK, PhysicalKeyboardKey.keyK, 'k'),
+  'keyL': (LogicalKeyboardKey.keyL, PhysicalKeyboardKey.keyL, 'l'),
+  'keyM': (LogicalKeyboardKey.keyM, PhysicalKeyboardKey.keyM, 'm'),
+  'keyN': (LogicalKeyboardKey.keyN, PhysicalKeyboardKey.keyN, 'n'),
+  'keyO': (LogicalKeyboardKey.keyO, PhysicalKeyboardKey.keyO, 'o'),
+  'keyP': (LogicalKeyboardKey.keyP, PhysicalKeyboardKey.keyP, 'p'),
+  'keyR': (LogicalKeyboardKey.keyR, PhysicalKeyboardKey.keyR, 'r'),
+  'keyT': (LogicalKeyboardKey.keyT, PhysicalKeyboardKey.keyT, 't'),
+  'keyU': (LogicalKeyboardKey.keyU, PhysicalKeyboardKey.keyU, 'u'),
+  'keyW': (LogicalKeyboardKey.keyW, PhysicalKeyboardKey.keyW, 'w'),
+  'keyX': (LogicalKeyboardKey.keyX, PhysicalKeyboardKey.keyX, 'x'),
+  'keyY': (LogicalKeyboardKey.keyY, PhysicalKeyboardKey.keyY, 'y'),
+  'enter': (LogicalKeyboardKey.enter, PhysicalKeyboardKey.enter, null),
+  'tab': (LogicalKeyboardKey.tab, PhysicalKeyboardKey.tab, null),
+  'backspace': (
+    LogicalKeyboardKey.backspace,
+    PhysicalKeyboardKey.backspace,
+    null
+  ),
+  'arrowUp': (LogicalKeyboardKey.arrowUp, PhysicalKeyboardKey.arrowUp, null),
+  'arrowDown': (
+    LogicalKeyboardKey.arrowDown,
+    PhysicalKeyboardKey.arrowDown,
+    null
+  ),
+  'home': (LogicalKeyboardKey.home, PhysicalKeyboardKey.home, null),
+  'end': (LogicalKeyboardKey.end, PhysicalKeyboardKey.end, null),
   'space': (LogicalKeyboardKey.space, PhysicalKeyboardKey.space, ' '),
   'escape': (LogicalKeyboardKey.escape, PhysicalKeyboardKey.escape, null),
   'delete': (LogicalKeyboardKey.delete, PhysicalKeyboardKey.delete, null),
@@ -524,6 +567,7 @@ void _ignoreOsFocus() {
   binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   binding.platformDispatcher.onViewFocusChange = (_) {};
   SystemChannels.lifecycle.setMessageHandler((_) async => null);
+  if (kDebugMode) binding.platformDispatcher.onPointerDataPacket = (_) {};
 }
 
 Future<void> _expectKeyFocus() async {
@@ -559,13 +603,42 @@ KeyEvent _keyUp(String name) => KeyUpEvent(
       timeStamp: Duration(milliseconds: _keyTime += 20),
     );
 
-void _sendKeys(List<KeyEvent> events) {
+/// Whether the app took any of [events].
+bool _sendKeys(List<KeyEvent> events) {
+  var taken = false;
   for (final event in events) {
-    HardwareKeyboard.instance.handleKeyEvent(event);
-    ServicesBinding.instance.keyEventManager.keyMessageHandler?.call(
-      KeyMessage([event], null),
+    if (HardwareKeyboard.instance.handleKeyEvent(event)) taken = true;
+    if (ServicesBinding.instance.keyEventManager.keyMessageHandler?.call(
+          KeyMessage([event], null),
+        ) ??
+        false) {
+      taken = true;
+    }
+  }
+  return taken;
+}
+
+/// Presses Enter. When the app doesn't take it, the platform's text input
+/// would turn it into a submit, or a new line in a field with room for one.
+void _pressEnter() {
+  if (_sendKeys([_keyDown('enter')]) || !_editing()) {
+    _sendKeys([_keyUp('enter')]);
+    return;
+  }
+  final field = _focusedField();
+  if (field.widget.maxLines == 1) {
+    field.performAction(field.widget.textInputAction ?? TextInputAction.done);
+  } else {
+    final value = field.textEditingValue;
+    final at = value.selection.isValid
+        ? value.selection
+        : TextSelection.collapsed(offset: value.text.length);
+    field.userUpdateTextEditingValue(
+      value.replaced(at, '\n'),
+      SelectionChangedCause.keyboard,
     );
   }
+  _sendKeys([_keyUp('enter')]);
 }
 
 const _icons = {

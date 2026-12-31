@@ -21,7 +21,7 @@ List<TreeMatch> matchesInTree(bool Function(Widget) test) {
   return found;
 }
 
-List<RenderObject> _hitAt(Offset at) {
+List<RenderObject> hitAt(Offset at) {
   final result = HitTestResult();
   WidgetsBinding.instance.hitTestInView(
     result,
@@ -39,7 +39,8 @@ bool insideTheWindow(Offset at) {
   return (Offset.zero & view.physicalSize / view.devicePixelRatio).contains(at);
 }
 
-bool _within(RenderObject node, RenderObject outer) {
+/// Whether [node] is [outer] or inside it.
+bool isWithin(RenderObject node, RenderObject outer) {
   for (RenderObject? at = node; at != null; at = at.parent) {
     if (identical(at, outer)) return true;
   }
@@ -64,7 +65,7 @@ RenderObject? _rootOverlay() {
 bool Function(RenderObject) _takesTapsBelow(RenderObject? overlay) => (node) =>
     node is RenderPointerListener &&
     node.onPointerDown != null &&
-    (overlay == null || _within(node, overlay));
+    (overlay == null || isWithin(node, overlay));
 
 RenderObject? _handlerFrom(
   RenderObject? node,
@@ -96,18 +97,18 @@ enum _Press { taken, onItsWrapper, refused }
 
 _Press _pressOn(RenderObject match, Offset at) {
   if (!insideTheWindow(at)) return _Press.refused;
-  final path = _hitAt(at);
+  final path = hitAt(at);
   final takesTaps = _takesTapsBelow(_rootOverlay());
   final own = _handlerFrom(match, takesTaps);
   if (own == null) {
     final first = path.firstOrNull;
-    return first != null && first is! RenderView && _within(first, match)
+    return first != null && first is! RenderView && isWithin(first, match)
         ? _Press.taken
         : _Press.refused;
   }
   final first = path.where(takesTaps).firstOrNull;
   if (first == null) return _Press.refused;
-  if (identical(first, own) || _within(first, match)) return _Press.taken;
+  if (identical(first, own) || isWithin(first, match)) return _Press.taken;
   final wrapper = _handlerFrom(own.parent, takesTaps);
   return wrapper != null &&
           identical(first, wrapper) &&
@@ -118,6 +119,44 @@ _Press _pressOn(RenderObject match, Offset at) {
 
 bool takesTheTap(RenderObject match, Offset at) =>
     _pressOn(match, at) == _Press.taken;
+
+/// Whether [node] takes a tap away from what is under it, though the press
+/// goes on to both: Flutter gives a tap to the topmost thing that wants one.
+bool _winsTaps(RenderObject node) {
+  if (node is! RenderPointerListener ||
+      node.behavior != HitTestBehavior.translucent) {
+    return true;
+  }
+  final creator = node.debugCreator;
+  if (creator is! DebugCreator) return true;
+  var wins = false;
+  // A gesture detector may keep its semantics between it and its listener.
+  var above = 0;
+  creator.element.visitAncestorElements((element) {
+    if (element.widget case RawGestureDetector(:final gestures)) {
+      wins = gestures.keys.any((recognizer) => '$recognizer'.contains('Tap'));
+      return false;
+    }
+    return ++above < 2;
+  });
+  return wins;
+}
+
+/// Whether a tap at [at] gets to [match] past layers that let it through,
+/// such as one over the map that only watches the pointer.
+bool takesTheTapBelow(RenderObject match, Offset at) {
+  if (!insideTheWindow(at)) return false;
+  for (final node in hitAt(at).where(_takesTapsBelow(_rootOverlay()))) {
+    if (isWithin(node, match)) return true;
+    if (_winsTaps(node)) return false;
+  }
+  return false;
+}
+
+/// Whether [match] is what shows at [at], even if it takes no press there.
+bool isOnTop(RenderObject match, Offset at) =>
+    _pressOn(match, at) != _Press.refused ||
+    insideTheWindow(at) && hitAt(at).any((node) => isWithin(node, match));
 
 String _named(RenderObject target) {
   Element? made;
@@ -169,7 +208,7 @@ String whyNotTapped(Offset at) {
   if (!insideTheWindow(at)) {
     return 'off screen, at (${at.dx.round()}, ${at.dy.round()})';
   }
-  final path = _hitAt(at);
+  final path = hitAt(at);
   final handler = path.where(_takesTapsBelow(_rootOverlay())).firstOrNull;
   if (handler != null) return 'the tap goes to ${_named(handler)}';
   final first = path.firstOrNull;

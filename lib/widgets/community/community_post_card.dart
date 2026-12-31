@@ -71,89 +71,77 @@ class _CommunityPostCardState extends State<CommunityPostCard> {
                   ),
                 ),
                 padding: const EdgeInsets.all(8 - _ringWidth),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(strategyTileInnerRadius),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      CommunityMapArt(map: post.map, seed: post.publicId),
-                      // The picture fades into the card under the words, so
-                      // they read on the brightest maps.
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: const [0.3, 0.7],
-                            colors: [
-                              theme.card.withValues(alpha: 0),
-                              theme.card.withValues(alpha: 0.96),
-                            ],
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRRect(
+                      borderRadius:
+                          BorderRadius.circular(strategyTileInnerRadius),
+                      child:
+                          CommunityMapArt(map: post.map, seed: post.publicId),
+                    ),
+                    CustomPaint(painter: _CardFadePainter(theme.card)),
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Align(
+                            alignment: Alignment.topRight,
+                            child: CommunityStarButton(
+                              starred: widget.starred,
+                              count: widget.starCount,
+                              onPressed: widget.onStar,
+                            ),
                           ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Align(
-                              alignment: Alignment.topRight,
-                              child: CommunityStarButton(
-                                starred: widget.starred,
-                                count: widget.starCount,
-                                onPressed: widget.onStar,
-                              ),
+                          const Spacer(),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _TwoSided(
+                                  left: Text(
+                                    post.title,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      height: 18 / 14,
+                                    ),
+                                  ),
+                                  right: Text(
+                                    communitySideLabel(l10n, post.side),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      height: 18 / 14,
+                                      color: communitySideColor(post.side),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                _TwoSided(
+                                  left: Text(
+                                    l10n.mapName(post.map),
+                                    style: _secondLine,
+                                  ),
+                                  right: Text(
+                                    post.authorName ?? '',
+                                    style: _secondLine,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  height: _agentIconSize,
+                                  child: _AgentRow(agents: post.agents),
+                                ),
+                              ],
                             ),
-                            const Spacer(),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _TwoSided(
-                                    left: Text(
-                                      post.title,
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        height: 18 / 14,
-                                      ),
-                                    ),
-                                    right: Text(
-                                      communitySideLabel(l10n, post.side),
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w500,
-                                        height: 18 / 14,
-                                        color: communitySideColor(post.side),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 5),
-                                  _TwoSided(
-                                    left: Text(
-                                      l10n.mapName(post.map),
-                                      style: _secondLine,
-                                    ),
-                                    right: Text(
-                                      post.authorName ?? '',
-                                      style: _secondLine,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  SizedBox(
-                                    height: _agentIconSize,
-                                    child: _AgentRow(agents: post.agents),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -162,6 +150,34 @@ class _CommunityPostCardState extends State<CommunityPostCard> {
       ),
     );
   }
+}
+
+/// The picture fades into the card under the words, so they read on the
+/// brightest maps. The fade ends in the card's own colour and reaches a pixel
+/// past the picture: clipped with it, their softened edges would blend one
+/// after the other and leave a line of bare picture around the card.
+class _CardFadePainter extends CustomPainter {
+  const _CardFadePainter(this.card);
+
+  final Color card;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final picture = Offset.zero & size;
+    canvas.drawRect(
+      picture.inflate(1),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [0.3, 0.7],
+          colors: [card.withValues(alpha: 0), card],
+        ).createShader(picture),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CardFadePainter old) => old.card != card;
 }
 
 const _secondLine = TextStyle(

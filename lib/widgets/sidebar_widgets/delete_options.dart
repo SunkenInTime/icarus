@@ -132,6 +132,8 @@ class DeleteOptions extends ConsumerWidget {
                           builder: (_) =>
                               Text(rowOptions[columnIndex].clearTooltip),
                           child: ShadIconButton.secondary(
+                            key: ValueKey(
+                                'clear-${rowOptions[columnIndex].group.name}'),
                             cursor: SystemMouseCursors.click,
                             width: double.infinity,
                             height: 24,

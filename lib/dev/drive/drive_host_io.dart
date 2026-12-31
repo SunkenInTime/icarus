@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -12,14 +13,35 @@ final class DriveHost {
 
   static const desktop = true;
 
+  /// Whether tool/drive/local.mjs started this app, to keep it up between
+  /// runs.
+  static bool get staysUp => _next != null;
+
+  static String? get _next => Platform.environment['ICARUS_DRIVE_NEXT'];
+
   static DriveHost? open() {
-    final env = Platform.environment;
-    final script = env['ICARUS_DRIVE_SCRIPT'];
+    final next = _next;
+    if (next != null && !File(next).existsSync()) return null;
+    final env = <String, String>{
+      ...Platform.environment,
+      // A process that stays up between runs reads each run's settings here,
+      // because its environment can't change.
+      if (next != null)
+        ...(jsonDecode(File(next).readAsStringSync()) as Map)
+            .cast<String, String>(),
+    };
+    final script =
+        env['ICARUS_DRIVE_LIVE'] == null ? env['ICARUS_DRIVE_SCRIPT'] : _live;
     return script == null ? null : DriveHost._(script, env);
   }
 
+  static const _live = 'live';
+
   final Map<String, String> _env;
   final String script;
+
+  /// Takes steps as they are asked for, instead of playing a script.
+  bool get live => script == _live;
   final String run;
   final String out;
   final String here;
@@ -70,5 +92,8 @@ final class DriveHost {
       ? _env['ICARUS_DRIVE_PASSWORD_2']!
       : _env['ICARUS_DRIVE_PASSWORD']!;
 
-  void quit(int code) => exit(code);
+  void quit(int code) {
+    // Finishing a script leaves the app up for the next one; killNow doesn't.
+    if (code != 0 || _env['ICARUS_DRIVE_NEXT'] == null) exit(code);
+  }
 }

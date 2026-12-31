@@ -301,6 +301,7 @@ class _DeleteAreaState extends ConsumerState<DeleteArea>
                       onEnter: (_) => _handleTargetHover(true),
                       onExit: (_) => _handleTargetHover(false),
                       child: GestureDetector(
+                        key: const ValueKey('delete-area'),
                         behavior: HitTestBehavior.opaque,
                         onTap: () {
                           ref.read(deleteMenuProvider.notifier).requestOpen(

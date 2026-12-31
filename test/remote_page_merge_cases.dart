@@ -1,7 +1,14 @@
+import 'dart:ui' show Color;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/drawing_provider.dart';
+import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/strategy/remote_page_merge.dart';
 
 LineUpOrigin _origin(String id, double x) => LineUpOrigin(
@@ -61,6 +68,73 @@ void main() {
 
   test('an unheld item the server removed goes', () {
     expect(merge(['a:1', 'b:1'], ['b:1'], {'b'}), ['b:1']);
+  });
+
+  group('the page drawn from what was just saved', () {
+    PlacedAgent agent(String id, double x) =>
+        PlacedAgent(id: id, type: AgentType.sova, position: Offset(x, 0));
+    PlacedText text(String id, String words) =>
+        PlacedText(id: id, position: Offset.zero)..text = words;
+    FreeDrawing stroke(String id, double x) => FreeDrawing(
+          id: id,
+          color: const Color(0xFFFFFFFF),
+          isDotted: false,
+          hasArrow: false,
+          listOfPoints: [Offset.zero, Offset(x, 5)],
+        );
+    LineUpGraph lineups(double x) => LineUpGraph(
+          origins: [_origin('o', x)],
+          landings: [_landing('l', x)],
+          links: [_link('k', 'o', 'l')],
+        );
+    late ProviderContainer container;
+    late List<String> told;
+
+    setUp(() {
+      container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(agentProvider.notifier).fromHive([agent('a', 1)]);
+      container.read(textProvider.notifier).fromHive([text('t', 'hold')]);
+      container.read(drawingProvider.notifier).fromHive([stroke('d', 5)]);
+      container.read(lineUpProvider.notifier).fromHive(lineups(1));
+      told = [];
+      container
+        ..listen(agentProvider, (_, __) => told.add('agents'))
+        ..listen(textProvider, (_, __) => told.add('texts'))
+        ..listen(drawingProvider, (_, __) => told.add('drawings'))
+        ..listen(lineUpProvider, (_, __) => told.add('lineups'));
+    });
+
+    void merge({double x = 1, String words = 'hold', double end = 5}) {
+      bool keep(String id) => false;
+      container.read(agentProvider.notifier).mergeRemote([agent('a', x)], keep);
+      container
+          .read(textProvider.notifier)
+          .mergeRemote([text('t', words)], keep);
+      container
+          .read(drawingProvider.notifier)
+          .mergeRemote([stroke('d', end)], keep);
+      container.read(lineUpProvider.notifier).mergeRemote(lineups(x));
+    }
+
+    test('redraws nothing when it matches the canvas', () async {
+      merge();
+      await container.pump();
+      expect(told, isEmpty);
+    });
+
+    test('redraws only the kinds that differ', () async {
+      merge(words: 'push', end: 9);
+      await container.pump();
+      expect(told, ['texts', 'drawings']);
+      expect(container.read(textProvider).single.text, 'push');
+
+      told.clear();
+      merge(words: 'push', end: 9, x: 7);
+      await container.pump();
+      expect(told, ['agents', 'lineups']);
+      expect(container.read(agentProvider).single.position.dx, 7);
+    });
   });
 
   group('held lineups', () {

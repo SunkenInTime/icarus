@@ -2201,6 +2201,23 @@
   "@folderCardUnpin": {
     "description": "Folder menu item: stop keeping this folder at the top."
   },
+  "moveToFolder": "Move to folder",
+  "@moveToFolder": {
+    "description": "Strategy and folder menu item, and the title of the dialog it opens on touch screens: pick a folder to put this in."
+  },
+  "moveToFolderHere": "Here now",
+  "@moveToFolderHere": {
+    "description": "Beside a folder in the Move to folder list: the item is in this one already. Short."
+  },
+  "moveToFolderDone": "Moved to {folderName}",
+  "@moveToFolderDone": {
+    "description": "Toast after a strategy or folder moved. folderName is the folder it's in now, or My Library.",
+    "placeholders": {
+      "folderName": {
+        "type": "String"
+      }
+    }
+  },
   "folderCardMoveToCloud": "Move to cloud",
   "@folderCardMoveToCloud": {
     "description": "Folder menu item: move this folder from this computer into the cloud library."
@@ -3050,9 +3067,31 @@
   "@mapThemeTitle": {
     "description": "Settings section title (and its navigation item) for map color themes."
   },
+  "mapThemeLibraryDescription": "New strategies start with the one you pick. Strategies you already have keep theirs.",
+  "@mapThemeLibraryDescription": {
+    "description": "Under the map theme title when no strategy is open: what picking a theme does."
+  },
+  "mapThemeStrategyDescription": "The colors this strategy's map uses.",
+  "@mapThemeStrategyDescription": {
+    "description": "Under the map theme title while a strategy is open."
+  },
+  "mapThemeUseForNewStrategies": "Use for new strategies",
+  "@mapThemeUseForNewStrategies": {
+    "description": "Menu item on a theme while a strategy is open: new strategies start with it."
+  },
+  "mapThemeNewStrategiesUse": "New strategies start with {name}.",
+  "@mapThemeNewStrategiesUse": {
+    "description": "Toast after Use for new strategies.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Night ops"
+      }
+    }
+  },
   "mapThemeCustomCount": "{count}/{limit} custom",
   "@mapThemeCustomCount": {
-    "description": "Beside the map theme title: how many custom profiles exist out of the allowed number.",
+    "description": "On the disabled New profile tile once every custom profile is used: how many exist out of the allowed number.",
     "placeholders": {
       "count": {
         "type": "int"
@@ -3062,33 +3101,21 @@
       }
     }
   },
-  "mapThemeCustomRowTitle": "Custom",
-  "@mapThemeCustomRowTitle": {
-    "description": "Name of the row for colors customized only in the open strategy."
-  },
   "mapThemeThisStrategyOnlyTag": "This strategy only",
   "@mapThemeThisStrategyOnlyTag": {
-    "description": "Small tag beside the Custom row."
+    "description": "Name of the tile for colors customized only in the open strategy."
   },
   "mapThemeSaveAsProfile": "Save as profile",
   "@mapThemeSaveAsProfile": {
     "description": "Button: save the strategy's custom colors as a reusable profile."
   },
-  "mapThemeDefaultTag": "Default",
-  "@mapThemeDefaultTag": {
-    "description": "Small tag beside the profile new strategies use. Tags are joined with ' · '."
-  },
-  "mapThemeBuiltInTag": "Built-in",
-  "@mapThemeBuiltInTag": {
-    "description": "Small tag beside a profile that ships with the app."
-  },
   "mapThemeNewProfile": "New profile",
   "@mapThemeNewProfile": {
-    "description": "Row at the end of the profiles list that creates a profile."
+    "description": "Tile after the profiles that creates one."
   },
   "mapThemeImportProfileCodeAction": "Import profile code",
   "@mapThemeImportProfileCodeAction": {
-    "description": "Row at the end of the profiles list that opens the import dialog."
+    "description": "Button beside the map theme title that opens the import dialog."
   },
   "mapThemeProfileAdded": "{name} added",
   "@mapThemeProfileAdded": {
@@ -3108,10 +3135,6 @@
   "@mapThemeCustomize": {
     "description": "Button on the active profile row: customize its colors for this strategy."
   },
-  "mapThemeSetAsDefault": "Set as default",
-  "@mapThemeSetAsDefault": {
-    "description": "Profile menu item."
-  },
   "mapThemeEditColors": "Edit colors",
   "@mapThemeEditColors": {
     "description": "Profile menu item."
@@ -3123,7 +3146,6 @@
   "mapThemeRenameFailed": "Couldn't rename this profile.",
   "mapThemeCopyFailed": "Couldn't copy the profile code.",
   "mapThemeCodeCopied": "Profile code copied",
-  "mapThemeDefaultUpdated": "Default profile updated.",
   "mapThemeProfileDeleted": "Profile deleted.",
   "mapThemeRenameDialogTitle": "Rename Profile",
   "mapThemeProfileNameHint": "Profile name",

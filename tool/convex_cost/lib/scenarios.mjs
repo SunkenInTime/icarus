@@ -32,7 +32,7 @@ export function deadline(promise, ms, what) {
 /// The deployed checkout's function arguments (convex/function_spec.json),
 /// so a call leaves out arguments an older server doesn't take: the same
 /// scenario then runs against a checkout from before a fix.
-function loadSpec(projectDir) {
+export function loadSpec(projectDir) {
   const spec = JSON.parse(readFileSync(join(projectDir, "convex", "function_spec.json"), "utf8"));
   const args = new Map();
   for (const fn of spec.functions) {
@@ -42,7 +42,7 @@ function loadSpec(projectDir) {
   return args;
 }
 
-function protocolVersion(projectDir) {
+export function protocolVersion(projectDir) {
   const source = readFileSync(join(projectDir, "convex", "lib", "cloudProtocol.ts"), "utf8");
   const match = source.match(/CURRENT_CLOUD_PROTOCOL_VERSION\s*=\s*(\d+)/);
   if (!match) throw new Error("No CURRENT_CLOUD_PROTOCOL_VERSION in convex/lib/cloudProtocol.ts");
@@ -198,16 +198,16 @@ async function seedLibrary(device, rng) {
 
 /// Creates a strategy the way a move does (createWithInitialPage, then
 /// pages:add for each further page) and returns its ids.
-export async function createStrategy(device, rng, { name, folderPublicId, pageCount = 1, unfinishedMove }) {
+export async function createStrategy(device, rng, { name, folderPublicId, pageCount = 1, unfinishedMove, map = "ascent", pageNames = [] }) {
   const publicId = rng.uuid();
   const pages = Array.from({ length: pageCount }, () => rng.uuid());
   await device.mutation("strategies:createWithInitialPage", {
     publicId,
     name,
-    mapData: "ascent",
+    mapData: map,
     initialPagePublicId: pages[0],
-    initialPageName: "Page 1",
-    initialPageIsAutoNamed: true,
+    initialPageName: pageNames[0] ?? "Page 1",
+    initialPageIsAutoNamed: pageNames[0] === undefined,
     initialPageIsAttack: true,
     folderPublicId,
     unfinishedMove,
@@ -218,8 +218,8 @@ export async function createStrategy(device, rng, { name, folderPublicId, pageCo
       strategyPublicId: publicId,
       expectedRevision: revision,
       pagePublicId: pages[i],
-      name: `Page ${i + 1}`,
-      isAutoNamed: true,
+      name: pageNames[i] ?? `Page ${i + 1}`,
+      isAutoNamed: pageNames[i] === undefined,
       sortIndex: i,
       isAttack: i % 2 === 0,
     });

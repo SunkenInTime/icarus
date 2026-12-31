@@ -7,10 +7,9 @@ import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/library_navigation_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
-import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
-import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
+import 'package:icarus/widgets/move_to_folder.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// Where the user is inside a folder tree. Shown only inside a folder; at a
@@ -52,6 +51,7 @@ class LibraryBreadcrumb extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           ShadIconButton.ghost(
+            key: const ValueKey('folder-back'),
             width: 28,
             height: 28,
             foregroundColor: Settings.tacticalVioletTheme.mutedForeground,
@@ -168,24 +168,12 @@ class FolderTab extends ConsumerWidget {
                 null,
           _ => true,
         },
-        onAcceptWithDetails: (details) async {
-          final item = details.data;
-          if (item is StrategyItem) {
-            await ref.read(strategyProvider.notifier).moveToFolder(
-                  strategyID: item.strategyId,
-                  parentID: folder?.id,
-                  source: item.store == LibraryWorkspace.cloud
-                      ? StrategySource.cloud
-                      : StrategySource.local,
-                );
-          } else if (item is FolderItem) {
-            await ref.read(folderProvider.notifier).moveToFolder(
-                  folderID: item.folder.id,
-                  parentID: folder?.id,
-                  workspace: store,
-                );
-          }
-        },
+        onAcceptWithDetails: (details) => moveLibraryItem(
+          ref,
+          details.data,
+          folderId: folder?.id,
+          store: store,
+        ),
         builder: (context, candidateData, rejectedData) {
           return Container(
             padding: const EdgeInsets.symmetric(vertical: 4),

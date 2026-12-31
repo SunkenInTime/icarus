@@ -127,7 +127,9 @@ class _ReplayViewState extends ConsumerState<ReplayView>
         document: document,
         projection: projection,
         perspective: perspective,
-      )..addListener(_syncMapSide);
+      )
+        ..addListener(_syncMapSide)
+        ..addListener(_runClockWhilePlaying);
       if (_heightModel != null) playback.heightModel = _heightModel;
       setState(() {
         _playback = playback;
@@ -135,7 +137,7 @@ class _ReplayViewState extends ConsumerState<ReplayView>
       });
       unawaited(_startConeCuts());
       claimEditorState();
-      _ticker.start();
+      _runClockWhilePlaying();
     } on ReplayDecodeException catch (error, stackTrace) {
       if (!error.isCancelled) _reportFailure(error, stackTrace);
       if (mounted && !error.isCancelled) setState(() => _error = error);
@@ -249,6 +251,17 @@ class _ReplayViewState extends ConsumerState<ReplayView>
     return ReplayTeam.red;
   }
 
+  void _runClockWhilePlaying() {
+    final playing = _playback?.playing ?? false;
+    if (playing == _ticker.isActive) return;
+    if (playing) {
+      _lastTick = Duration.zero;
+      _ticker.start();
+    } else {
+      _ticker.stop();
+    }
+  }
+
   void _onTick(Duration elapsed) {
     final delta = elapsed - _lastTick;
     _lastTick = elapsed;
@@ -299,6 +312,7 @@ class _ReplayViewState extends ConsumerState<ReplayView>
     _drawing?.dispose();
     _playback
       ?..removeListener(_syncMapSide)
+      ..removeListener(_runClockWhilePlaying)
       ..dispose();
     super.dispose();
   }

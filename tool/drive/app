@@ -1,0 +1,2 @@
+#!/usr/bin/env node
+import("./app.mjs").then(({ main }) => main(process.argv.slice(2)));

@@ -632,6 +632,7 @@ class AgentProvider extends Notifier<List<PlacedAgentNode>> {
       incoming: incoming,
       idOf: (agent) => agent.id,
       keep: keep,
+      savedForm: (agent) => agent.toJson(),
     );
   }
 

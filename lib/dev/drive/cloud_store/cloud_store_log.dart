@@ -33,6 +33,11 @@ final class CloudStoreLog {
   final _senderLines = <CloudStoreLine Function()>[];
   int _senderReportsRead = 0;
   final expected = <ExpectedStrategy>[];
+
+  /// The script only looks, so there is no strategy for it to name.
+  var onlyLooks = false;
+
+  bool get _mayNameNone => onlyLooks || _comparedBeforeDeleting.isNotEmpty;
   final lagging = <LaggingRow>[];
   final _comparedBeforeDeleting = <String>{};
   final _heldForLostAccess = <String>{};
@@ -304,7 +309,7 @@ final class CloudStoreLog {
       when: 'as the run left the store',
       expected: expected,
       lagging: lagging,
-      comparedEarlier: _comparedBeforeDeleting.length,
+      mayNameNone: _mayNameNone,
     ));
     final reads = <String, int>{};
     for (final report in sender.store.reports) {
@@ -482,7 +487,7 @@ final class CloudStoreLog {
 
   Future<List<CloudStoreLine>> readBack(ProviderContainer c) async {
     return _heldAheadExcused(await _namedReadBack(
-        c, expected, lagging, _comparedBeforeDeleting.length));
+        c, expected, lagging, _mayNameNone));
   }
 }
 
@@ -490,7 +495,7 @@ Future<List<CloudStoreLine>> _namedReadBack(
   ProviderContainer c,
   List<ExpectedStrategy> expected,
   List<LaggingRow> lagging,
-  int comparedEarlier,
+  bool mayNameNone,
 ) async {
   final sender = _sending(c);
   final opened = c.read(cloudSenderProvider.notifier).opened;
@@ -512,7 +517,7 @@ Future<List<CloudStoreLine>> _namedReadBack(
           when: 'after reopening the store',
           expected: expected,
           lagging: lagging,
-          comparedEarlier: comparedEarlier,
+          mayNameNone: mayNameNone,
         );
       } finally {
         await store.close();

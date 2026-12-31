@@ -4,27 +4,25 @@ import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/folder_icons.dart';
 import 'package:icarus/const/maps.dart';
-import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/widgets/context_menu_region.dart';
+import 'package:icarus/widgets/move_to_folder.dart';
 import 'package:icarus/widgets/dialogs/share_links_dialog.dart';
-import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/library_export_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/services/cloud_needs_connection.dart';
 import 'package:icarus/providers/pinned_items_provider.dart';
-import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/library_export_incomplete.dart';
 import 'package:icarus/widgets/dialogs/delete_folder_alert_dialog.dart';
-import 'package:icarus/widgets/drag_tilt_feedback.dart';
 import 'package:icarus/widgets/drop_insertion_indicator.dart';
 import 'package:icarus/widgets/folder_edit_dialog.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
+import 'package:icarus/widgets/library_draggable.dart';
 import 'package:icarus/widgets/overflow_tooltip_text.dart';
 import 'package:icarus/widgets/role_badge.dart';
 import 'package:icarus/config/platform_policy.dart';
@@ -175,7 +173,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
       ShadContextMenuController();
   final ShadContextMenuController _rightClickMenuController =
       ShadContextMenuController();
-  final DragTiltController _dragTiltController = DragTiltController();
+  final _menuKey = GlobalKey<ContextMenuRegionState>();
 
   Folder get _folder => widget.data.folder;
   bool get _isCloud => widget.store == LibraryWorkspace.cloud;
@@ -335,32 +333,12 @@ class _FolderCardState extends ConsumerState<FolderCard>
         return;
       }
 
-      if (_movesToCloud(item)) {
-        final moves = ref.read(moveToCloudProvider.notifier);
-        switch (item) {
-          case StrategyItem(:final strategyId):
-            await moves.moveStrategy(strategyId, cloudFolderId: _folder.id);
-          case FolderItem(:final folder):
-            await moves.moveFolder(folder.id, cloudParentId: _folder.id);
-        }
-        return;
-      }
-
-      if (item is StrategyItem) {
-        await ref.read(strategyProvider.notifier).moveToFolder(
-              strategyID: item.strategyId,
-              parentID: _folder.id,
-              source: item.store == LibraryWorkspace.cloud
-                  ? StrategySource.cloud
-                  : StrategySource.local,
-            );
-      } else if (item is FolderItem) {
-        await ref.read(folderProvider.notifier).moveToFolder(
-              folderID: item.folder.id,
-              parentID: _folder.id,
-              workspace: widget.store,
-            );
-      }
+      await moveLibraryItem(
+        ref,
+        item,
+        folderId: _folder.id,
+        store: widget.store,
+      );
     }, builder: (context, candidateData, rejectedData) {
       final pinned = ref.read(pinnedItemsProvider);
       final isPinnedDropTarget = candidateData.any(
@@ -390,19 +368,12 @@ class _FolderCardState extends ConsumerState<FolderCard>
         child: Padding(
           padding:
               const EdgeInsets.symmetric(horizontal: folderCardGutterOutset),
-          child: Draggable<GridItem>(
-            feedback: TiltDragFeedback(
-              controller: _dragTiltController,
-              opacity: 0.9,
-              child: _buildDragFeedback(),
-            ),
-            dragAnchorStrategy: pointerDragAnchorStrategy,
-            onDragUpdate: (details) =>
-                _dragTiltController.addDelta(details.delta.dx),
+          child: LibraryDraggable(
             data: FolderItem(_folder, store: widget.store),
-            // A finger on a card scrolls the library; it never picks the card up.
-            maxSimultaneousDrags:
-                _isMovingToCloud || FormFactor.of(context).isTouch ? 0 : null,
+            enabled: !_isMovingToCloud,
+            feedback: _buildDragFeedback(),
+            feedbackOpacity: 0.9,
+            onHold: (at) => _menuKey.currentState?.openAt(at),
             child: AbsorbPointer(
               absorbing: _isMovingToCloud,
               child: MouseRegion(
@@ -416,6 +387,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
                 },
                 cursor: SystemMouseCursors.click,
                 child: ContextMenuRegion(
+                  key: _menuKey,
                   controller: _rightClickMenuController,
                   items: menuItems,
                   child: GestureDetector(
@@ -487,7 +459,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
 
   Widget _buildFolderLabel({
     required bool isPinned,
-    required List<ShadContextMenuItem> menuItems,
+    required List<Widget> menuItems,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -624,7 +596,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
 
   Widget _buildNameRow({
     required bool isPinned,
-    required List<ShadContextMenuItem> menuItems,
+    required List<Widget> menuItems,
   }) {
     return Row(
       children: [
@@ -721,7 +693,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
     );
   }
 
-  Widget _buildMenuButton(List<ShadContextMenuItem> menuItems) {
+  Widget _buildMenuButton(List<Widget> menuItems) {
     final backgroundAlpha = _isMenuButtonHovered ? 0.16 : 0.04;
     final iconAlpha = _isMenuButtonHovered ? 0.96 : 0.74;
 
@@ -746,6 +718,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
               _menuButtonWasOpenOnPointerDown = _contextMenuController.isOpen;
             },
             child: InkWell(
+              key: const ValueKey('card-menu'),
               borderRadius: BorderRadius.circular(6),
               mouseCursor: SystemMouseCursors.click,
               hoverColor: Colors.transparent,
@@ -784,7 +757,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
         ref.read(cloudLibraryShowsCopyProvider),
       );
 
-  List<ShadContextMenuItem> _buildMenuItems({required bool isPinned}) {
+  List<Widget> _buildMenuItems({required bool isPinned}) {
     final id = _folder.id;
     final l10n = context.l10n;
     return [
@@ -836,6 +809,14 @@ class _FolderCardState extends ConsumerState<FolderCard>
                 );
               },
         child: Text(l10n.commonEdit),
+      ),
+      MoveToFolderMenuItem(
+        item: FolderItem(_folder, store: widget.store),
+        name: _folder.name,
+        currentFolderId: _folder.parentID,
+        enabled: _canManage && !widget.isDemo,
+        closeMenus: _closeMenus,
+        refusedOffline: _refusedOffline,
       ),
       if (_isCloud && widget.cloudRole == 'owner')
         ShadContextMenuItem(

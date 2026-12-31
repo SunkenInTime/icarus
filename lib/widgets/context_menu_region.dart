@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/material.dart' show Divider;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/widgets/right_click_detector.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -41,15 +43,24 @@ class ContextMenuRegion extends StatefulWidget {
   final ShadContextMenuController? controller;
 
   @override
-  State<ContextMenuRegion> createState() => _ContextMenuRegionState();
+  State<ContextMenuRegion> createState() => ContextMenuRegionState();
 
   static void closeOpen() {
-    _ContextMenuRegionState._closes += 1;
-    _ContextMenuRegionState._open?.hide();
+    ContextMenuRegionState._closes += 1;
+    ContextMenuRegionState._open?.hide();
   }
+
+  /// Whether a finger or a pencil opened the menu [context] is in, rather
+  /// than a mouse.
+  static bool openedByTouch(BuildContext context) => switch (
+          context.dependOnInheritedWidgetOfExactType<_PressedWith>()?.kind) {
+        PointerDeviceKind.mouse || PointerDeviceKind.trackpad => false,
+        null => FormFactor.of(context).isTouch,
+        _ => true,
+      };
 }
 
-class _ContextMenuRegionState extends State<ContextMenuRegion> {
+class ContextMenuRegionState extends State<ContextMenuRegion> {
   static ShadContextMenuController? _open;
   static var _closes = 0;
 
@@ -66,6 +77,9 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   Offset? _pointer;
 
   Offset? _longPressAt;
+
+  /// What last pressed [child]. Null until something does.
+  PointerDeviceKind? _pressedWith;
 
   final _browserMenuWasOff = kIsWeb && !BrowserContextMenu.enabled;
 
@@ -132,7 +146,9 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     if (!identical(_open, _controller)) _open?.hide();
   }
 
-  void _openAt(Offset pointer) {
+  /// Opens the menu with its top-left corner at [pointer], in global
+  /// coordinates, as a right-click or long press there does.
+  void openAt(Offset pointer) {
     // Frees the controller from a menu already showing, below [child] or at
     // an earlier point.
     _controller.hide();
@@ -153,14 +169,21 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   @override
   Widget build(BuildContext context) {
     final pointer = _pointer;
-    final items = _items;
+    final items = [
+      for (final item in _items) _PressedWith(kind: _pressedWith, child: item),
+    ];
     final longPress = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
     // Windows opens a context menu when the button comes up.
     final onButtonUp = defaultTargetPlatform == TargetPlatform.windows;
 
     return Listener(
-      onPointerDown: (_) => _closeOtherMenu(),
+      onPointerDown: (event) {
+        if (event.kind != _pressedWith) {
+          setState(() => _pressedWith = event.kind);
+        }
+        _closeOtherMenu();
+      },
       child: OverlayPortal(
         controller: _pointerLayer,
         overlayChildBuilder: (_) => Positioned.fill(
@@ -181,7 +204,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
             onLongPressStart: longPress
                 ? (details) => _longPressAt = details.globalPosition
                 : null,
-            onLongPress: longPress ? () => _openAt(_longPressAt!) : null,
+            onLongPress: longPress ? () => openAt(_longPressAt!) : null,
             child: RightClickDetector(
               behavior: HitTestBehavior.opaque,
               onDown: (details) async {
@@ -189,10 +212,10 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
                   _browserMenuOff = true;
                   await BrowserContextMenu.disableContextMenu();
                 }
-                if (!onButtonUp) _openAt(details.globalPosition);
+                if (!onButtonUp) openAt(details.globalPosition);
               },
               onUp: (details) async {
-                if (onButtonUp) _openAt(details.globalPosition);
+                if (onButtonUp) openAt(details.globalPosition);
                 await Future<void>.delayed(Duration.zero);
                 await _offerBrowserMenu();
               },
@@ -206,6 +229,16 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       ),
     );
   }
+}
+
+/// Tells a menu item what last pressed the region its menu is for.
+class _PressedWith extends InheritedWidget {
+  const _PressedWith({required this.kind, required super.child});
+
+  final PointerDeviceKind? kind;
+
+  @override
+  bool updateShouldNotify(_PressedWith oldWidget) => kind != oldWidget.kind;
 }
 
 class _ItemsBuiltOnOpen extends StatelessWidget {

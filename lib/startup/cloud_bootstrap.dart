@@ -126,6 +126,10 @@ FlutterAuthClientOptions authOptionsFor(
       pkceAsyncStorage: authFlowStorageOf(instance),
     );
 
+/// The stand-in sign-in server of tool/drive/local.mjs. Only a driver build
+/// reads it.
+const driveAuthUrl = String.fromEnvironment('ICARUS_DRIVE_AUTH_URL');
+
 Future<void> initializeCloudClients(CloudBuildConfig config) async {
   await ConvexClient.initialize(
     ConvexConfig(
@@ -138,7 +142,9 @@ Future<void> initializeCloudClients(CloudBuildConfig config) async {
   );
 
   await Supabase.initialize(
-    url: 'https://gjdirtrtgnawqoruavqn.supabase.co',
+    url: driveBuild && driveAuthUrl != ''
+        ? driveAuthUrl
+        : 'https://gjdirtrtgnawqoruavqn.supabase.co',
     anonKey: 'sb_publishable_6M0VCSZCvRFrcgNANWPVWw_U06T_rUo',
     authOptions: authOptionsFor(appInstance, driveBuild: driveBuild),
   );

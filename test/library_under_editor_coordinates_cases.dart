@@ -130,7 +130,7 @@ void main() {
           cloudFolderTreeProvider.overrideWith(
             (_) => Stream.value(const <CloudFolderEntry>[]),
           ),
-          cloudStrategiesProvider.overrideWith((_) => Stream.value(const [])),
+          cloudStrategyListProvider.overrideWith((_, __) => Stream.value(const [])),
           mapProvider.overrideWith(_FixedMapProvider.new),
           drawingProvider.overrideWith(_EmptyDrawingProvider.new),
           penProvider.overrideWith(_FixedPenProvider.new),

@@ -514,7 +514,8 @@ Future<ExpectedStrategy> expectStrategy(
             : strategyId,
       );
     default:
-      throw StateError('storeExpect takes true (the open strategy) or "held"');
+      throw StateError('storeExpect takes true (the open strategy), "held" '
+          'or "nothing"');
   }
   final sender = _sender(c);
   final until = DateTime.now().add(within);

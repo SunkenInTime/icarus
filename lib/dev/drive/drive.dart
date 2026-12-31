@@ -22,6 +22,7 @@
 // A step with "optional": true that fails is logged and not counted.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show ServiceExtensionResponse, registerExtension;
 import 'dart:math' as math;
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -29,7 +30,17 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' show showDialog;
+import 'package:flutter/material.dart'
+    show
+        AlertDialog,
+        ButtonStyleButton,
+        Dialog,
+        IconButton,
+        InkResponse,
+        Slider,
+        TextField,
+        Tooltip,
+        showDialog;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -105,6 +116,7 @@ import 'package:icarus/providers/interrupted_placement.dart';
 import 'package:icarus/widgets/map_door_layer.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
 import 'package:icarus/widgets/canvas_selection_layer.dart';
+import 'package:icarus/widgets/draggable_widgets/placed_widget_builder.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
@@ -117,7 +129,14 @@ import 'package:icarus/widgets/replay/replay_library_content.dart';
 import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/routes.dart';
 import 'package:icarus/providers/strategy_page.dart';
+import 'package:icarus/widgets/map_theme_tile.dart';
 import 'package:icarus/widgets/mouse_navigation.dart';
+import 'package:icarus/widgets/numeric_drag_input.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
+import 'package:icarus/widgets/folder_card.dart';
+import 'package:icarus/widgets/selectable_icon_button.dart';
+import 'package:icarus/widgets/sidebar_widgets/color_buttons.dart';
+import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/screen_zoom_provider.dart';
@@ -156,13 +175,20 @@ import 'package:window_manager/window_manager.dart';
 import 'package:icarus/dev/drive/drive_desktop_steps.dart';
 import 'package:icarus/dev/drive/drive_host.dart';
 
+export 'package:icarus/dev/drive/drive_guard.dart' show refuseUnsafeDriveBuild;
 
+part 'compare.dart';
+part 'controls.dart';
+part 'drawn.dart';
+part 'live.dart';
+part 'pointer.dart';
 part 'steps/editor_steps.dart';
 part 'steps/expect_steps.dart';
 part 'steps/fakes.dart';
 part 'steps/input_sim.dart';
 part 'steps/input_steps.dart';
 part 'steps/log_steps.dart';
+part 'steps/named_steps.dart';
 part 'steps/store_steps.dart';
 part 'steps/timing_steps.dart';
 part 'steps/wait_steps.dart';
@@ -189,7 +215,7 @@ void startDrive() {
   };
   _runFrames.start();
   host.saveLogWhenAsked(_flush);
-  unawaited(_play(host));
+  unawaited(host.live ? _live(host) : _play(host));
 }
 
 final _runFrames = RunFrames();
@@ -284,6 +310,36 @@ String _lines(String text, int count, String joiner) =>
 var _reports = 0;
 final _reportsSeen = <String, int>{};
 
+/// Set by an error debug builds can log at sign-in. The sync status then keeps
+/// what it said until it is worked out again.
+var _syncMayBeOld = false;
+
+void _noteOldSync(ProviderContainer c, DebugLogEntry entry) {
+  if ('${entry.errorText}'.contains('_debugCurrentlyBuildingElement')) {
+    _doubtSync(c);
+  }
+}
+
+void _doubtSync(ProviderContainer c) {
+  if (_syncMayBeOld) return;
+  _syncMayBeOld = true;
+  final until = <ProviderSubscription<Object?>>[];
+  void settled(Object? _, Object? __) {
+    _syncMayBeOld = false;
+    for (final one in until) {
+      one.close();
+    }
+  }
+
+  // Opening a strategy works it out from what is true then.
+  until
+    ..add(c.listen<Object?>(strategyOpQueueProvider, settled))
+    ..add(c.listen<Object?>(
+      strategySaveStateProvider.select((state) => state.storeOwned != null),
+      settled,
+    ));
+}
+
 void _logReports(ProviderContainer c) {
   void take(List<DebugLogEntry> entries) {
     final before = _reports;
@@ -296,6 +352,7 @@ void _logReports(ProviderContainer c) {
       _reportsSeen[key] = entry.repeatCount;
       _reports += entry.repeatCount - seen;
       if (seen > 0) continue;
+      _noteOldSync(c, entry);
       _log(
         'REPORT ${entry.levelLabel} ${entry.source ?? '-'}: ${entry.message}'
         '${entry.errorText == null ? '' : ' (${entry.errorText})'}'
@@ -325,55 +382,76 @@ Future<void> _play(DriveHost host) async {
     host.quit(0);
     return;
   }
+  await _begin(host);
+  try {
+    for (final raw in steps) {
+      if (!await _take(raw)) break;
+    }
+  } finally {
+    _releaseHeldReads();
+  }
+  await _end();
+  if (steps.any((step) => step is Map && step['exit'] != null)) host.quit(0);
+}
+
+void _releaseHeldReads() {
+  if (!HeldReads.holding) return;
+  final waiting = HeldReads.waiting;
+  HeldReads.release();
+  _log('CLOUDSTORE reads still held when the steps ended were released: '
+      '$waiting waiting live results go in');
+}
+
+Future<void> _begin(DriveHost host) async {
   _log('RUN $_runId ${host.script} mode=${kReleaseMode ? 'release' : 'debug'}');
   _logReports(appProviderContainer);
   if (DriveHost.desktop) windowManager.addListener(_CloseAsked());
   _countLibraryBoxEvents();
   _log(await firstFrameLine(appProviderContainer));
+}
+
+/// Takes one step and checks what a user would notice after it. False means
+/// the script ends here.
+Future<bool> _take(Object? raw) async {
+  if (raw is! Map<String, dynamic> || raw.isEmpty) {
+    _failedSteps++;
+    _log('FAIL not a step: ${jsonEncode(raw)}');
+    return true;
+  }
+  final step = _expand(raw) as Map<String, dynamic>;
+  if (step['exit'] != null) return false;
+  final started = DateTime.now();
+  _steps++;
   try {
-    for (final raw in steps) {
-      if (raw is! Map<String, dynamic> || raw.isEmpty) {
-        _failedSteps++;
-        _log('FAIL not a step: ${jsonEncode(raw)}');
-        continue;
-      }
-      final step = _expand(raw) as Map<String, dynamic>;
-      if (step['exit'] != null) break;
-      final started = DateTime.now();
-      _steps++;
-      try {
-        await _run(step);
-        _log(
-          'ok ${jsonEncode(step)} '
-          '(${DateTime.now().difference(started).inMilliseconds} ms)',
-        );
-      } catch (error, stack) {
-        if (step['optional'] == true) {
-          _log('SKIP ${jsonEncode(step)}: $error');
-        } else {
-          _failedSteps++;
-          _log(
-              'FAIL ${jsonEncode(step)}: $error @ ${_lines('$stack', 8, ' | ')}');
-        }
-      }
-      try {
-        await _checkItems();
-      } catch (error) {
-        _failedSteps++;
-        _log('FAIL checking items: $error');
-      }
-      _logScreensIfChanged('step $_steps');
-      _logCloudStore(_cloudStore.drain(appProviderContainer));
-      await _flush();
-    }
-  } finally {
-    if (HeldReads.holding) {
-      final waiting = HeldReads.waiting;
-      HeldReads.release();
-      _log('CLOUDSTORE reads still held when the steps ended were released: '
-          '$waiting waiting live results go in');
+    await _run(step);
+    _log(
+      'ok ${jsonEncode(step)} '
+      '(${DateTime.now().difference(started).inMilliseconds} ms)',
+    );
+  } catch (error, stack) {
+    if (step['optional'] == true) {
+      _log('SKIP ${jsonEncode(step)}: $error');
+    } else {
+      _failedSteps++;
+      _log('FAIL ${jsonEncode(step)}: $error @ ${_lines('$stack', 8, ' | ')}');
     }
   }
+  try {
+    await _checkItems();
+  } catch (error) {
+    _failedSteps++;
+    _log('FAIL checking items: $error');
+  }
+  // Whoever steers a live session has inspect for this.
+  if (!_host.live) _logScreensIfChanged('step $_steps');
+  _logCloudStore(_cloudStore.drain(appProviderContainer));
+  await _flush();
+  return true;
+}
+
+/// The closing checks. They stop cloud sending and close the library store,
+/// so nothing can be done in the app afterwards.
+Future<void> _end() async {
   final cloudEnd =
       _cloudStore.end(appProviderContainer, lastStep: DateTime.now());
   await Future.wait(_pictureWatches);
@@ -425,7 +503,6 @@ Future<void> _play(DriveHost host) async {
     '${problems == 0 ? 'CLEAN' : 'PROBLEMS'}',
   );
   await _flush();
-  if (steps.any((step) => step is Map && step['exit'] != null)) host.quit(0);
 }
 
 var _libraryLogged = <String>[];
@@ -497,7 +574,15 @@ Future<void> _checkItems() async {
 }
 
 Future<PageTransitionState> _shot(String path) async {
+  // Someone may have its path, as proof of what the app showed then.
+  if (_host.live && await _host.exists(path)) {
+    throw StateError('$path is there already, and a picture is never replaced: '
+        'use another name');
+  }
   await _frames();
+  if (_looking case final looking?) {
+    await _readLook((looking['before'] as Map?)?.cast());
+  }
   final transition = appProviderContainer.read(transitionProvider);
   final view = RendererBinding.instance.renderViews.first;
   final layer =
@@ -507,11 +592,15 @@ Future<PageTransitionState> _shot(String path) async {
   final image = await layer.toImage(
     Offset.zero & (view.size * view.flutterView.devicePixelRatio),
   );
-  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  final png = image.toByteData(format: ui.ImageByteFormat.png);
+  if ((_looking?['before'], _look) case (final Map before, final look?)) {
+    look['change'] = await _changeSince(
+        before.cast(), image, look['ages']! as List<List<Object?>>);
+  }
+  final bytes = await png;
   await _host.writeBytes(path, bytes!.buffer.asUint8List());
   return transition;
 }
-
 
 typedef _StepHandler = FutureOr<void> Function(
   ProviderContainer c,
@@ -527,6 +616,7 @@ Map<String, _StepHandler> _buildStepHandlers() {
   for (final table in [
     _waitSteps,
     _inputSteps,
+    _namedSteps,
     _editorSteps,
     _storeSteps,
     _expectSteps,

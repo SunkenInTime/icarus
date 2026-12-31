@@ -26,6 +26,7 @@ import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/widgets/dialogs/share_links_dialog.dart';
 import 'package:icarus/widgets/custom_search_field.dart';
 import 'package:icarus/widgets/folder_content.dart';
+import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:icarus/widgets/text_editing_shortcut_scope.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/strategy/local_library.dart';
@@ -109,6 +110,50 @@ void main() {
     expect(find.text('Local Plan'), findsOneWidget);
     expect(find.text('Cloud Plan'), findsOneWidget);
     expect(find.byKey(const ValueKey('cloud-loading-banner')), findsNothing);
+  });
+
+  testWidgets(
+      'a local strategy can move to my cloud folders, not to shared ones',
+      (tester) async {
+    final local = _strategy('local-plan', 'Local Plan');
+    await tester.runAsync(() async {
+      await storedStrategies.put(local.id, local);
+    });
+    CloudFolderEntry folder(String name, String role) => (
+          folder: Folder(
+            name: name,
+            id: name,
+            dateCreated: DateTime.utc(2026),
+          ),
+          role: role,
+          strategyCount: 0,
+          mapPeeks: const [],
+          agentTypes: const [],
+          newestEditAt: null,
+        );
+    await tester.pumpWidget(
+      _cloudApp(
+        FolderContent(onCreateStrategy: () {}),
+        folders:
+            Stream.value([folder('Mine', 'owner'), folder('Theirs', 'editor')]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.descendant(
+      of: find.byType(StrategyTile),
+      matching: find.byIcon(LucideIcons.ellipsisVertical),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move to folder'));
+    await tester.pumpAndSettle();
+
+    final uploads = find.descendant(
+      of: find.byKey(const ValueKey('move-to-Mine')),
+      matching: find.byIcon(LucideIcons.cloudUpload),
+    );
+    expect(uploads, findsOneWidget);
+    expect(find.byKey(const ValueKey('move-to-Theirs')), findsNothing);
   });
 
   testWidgets('cloud folders wait for cloud strategies before showing',
@@ -504,8 +549,8 @@ Widget _cloudApp(
       cloudFolderTreeProvider.overrideWith(
         (_) => folders ?? Stream.value(const <CloudFolderEntry>[]),
       ),
-      cloudStrategiesProvider.overrideWith(
-        (_) => strategies ?? Stream.value(const <CloudStrategyEntry>[]),
+      cloudStrategyListProvider.overrideWith(
+        (_, __) => strategies ?? Stream.value(const <CloudStrategyEntry>[]),
       ),
     ],
     child: ShadApp(home: Scaffold(body: child)),

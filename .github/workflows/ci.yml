@@ -230,7 +230,7 @@ jobs:
           # the cloud startup), the op path on the server (convex/ops.ts,
           # what it imports from convex/lib/, and the functions the checks
           # call), the native client, and the live deployment checks.
-          lane gauntlet '^(lib/collab/|lib/providers/collab/|lib/providers/strategy_(provider|page_session_provider|save_state_provider)\.dart$|lib/strategy/(strategy_page_(source|apply|models)|cloud_element_decoding|remote_page_merge|lineup_group_changes)\.dart$|lib/const/hive_boxes\.dart$|lib/startup/cloud_bootstrap\.dart$|third_party/convex_(flutter|rs)/|convex/(ops|schema|strategy|strategies|folders|users)\.ts$|convex/lib/|package-lock\.json$|tool/convex_client_gauntlet/runtime/tool/run_with_local_deployment\.mjs$|tool/convex_cost/lib/backend\.mjs$|tool/convex_client_gauntlet/runtime/test/timed_results_test\.dart$|test/collab/live/)' guarded
+          lane gauntlet '^(lib/collab/|lib/providers/collab/|lib/providers/strategy_(provider|page_session_provider|save_state_provider)\.dart$|lib/strategy/(strategy_page_(source|apply|models)|cloud_element_decoding|remote_page_merge|lineup_group_changes)\.dart$|lib/const/hive_boxes\.dart$|lib/startup/cloud_bootstrap\.dart$|third_party/convex_(flutter|rs)/|convex/(ops|schema|strategy|strategies|folders|users)\.ts$|convex/lib/|package-lock\.json$|tool/convex_client_gauntlet/runtime/tool/run_with_local_deployment\.mjs$|tool/convex_cost/lib/(backend|local_auth)\.mjs$|tool/convex_client_gauntlet/runtime/test/timed_results_test\.dart$|test/collab/live/)' guarded
           # View cones: the C++ cutter desktop builds use, the Dart one the
           # web build uses, the wall height data both cut, the door, map and
           # coordinate code that turns a map into their input, and the tests
@@ -271,6 +271,7 @@ jobs:
       - name: Check Repo Policy
         run: |
           node --test tool/comments.test.mjs
+          node --test tool/drive/app.test.mjs
           node --test tool/repo_policy.test.mjs
           node tool/repo_policy.mjs check
 
@@ -1180,9 +1181,9 @@ jobs:
           if ($null -eq $installer) {
             throw "Release-candidate installer was not built."
           }
-          powershell -ExecutionPolicy Bypass -File scripts/test_online_beta_windows_upgrade.ps1 `
-            -ReleaseCandidateInstaller $installer.FullName `
-            -BackgroundReadAheadResult "$env:RUNNER_TEMP\webview2-read-ahead.json"
+          # Drawing Windows PowerShell's progress bar slows the installer
+          # download from about 4 seconds to about 2 minutes.
+          powershell -ExecutionPolicy Bypass -Command "`$ProgressPreference = 'SilentlyContinue'; ./scripts/test_online_beta_windows_upgrade.ps1 -ReleaseCandidateInstaller '$($installer.FullName)' -BackgroundReadAheadResult '$env:RUNNER_TEMP\webview2-read-ahead.json'"
 
       - name: Upload Windows Release Candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

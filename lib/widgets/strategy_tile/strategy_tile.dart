@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/collab/cloud_library_models.dart';
 import 'package:icarus/const/maps.dart';
-import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/community_provider.dart';
@@ -22,14 +21,15 @@ import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/widgets/context_menu_region.dart';
+import 'package:icarus/widgets/move_to_folder.dart';
 import 'package:icarus/widgets/community/community_link.dart';
 import 'package:icarus/widgets/dialogs/community/post_to_community_dialog.dart';
 import 'package:icarus/widgets/dialogs/share_links_dialog.dart';
 import 'package:icarus/widgets/dialogs/strategy/delete_strategy_alert_dialog.dart';
 import 'package:icarus/widgets/dialogs/strategy/rename_strategy_dialog.dart';
-import 'package:icarus/widgets/drag_tilt_feedback.dart';
 import 'package:icarus/widgets/drop_insertion_indicator.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
+import 'package:icarus/widgets/library_draggable.dart';
 import 'package:icarus/widgets/role_badge.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile_sections.dart';
@@ -151,7 +151,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
       ShadContextMenuController();
   final ShadContextMenuController _rightClickMenuController =
       ShadContextMenuController();
-  final DragTiltController _dragTiltController = DragTiltController();
+  final _menuKey = GlobalKey<ContextMenuRegionState>();
 
   bool get _isCloud => widget.cloudStrategy != null;
   bool get _canShare => _isCloud && widget.cloudStrategy?.role == 'owner';
@@ -164,6 +164,12 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
       widget.localStrategy?.id ?? widget.cloudStrategy!.strategy.id;
   String get _strategyName =>
       widget.localStrategy?.name ?? widget.cloudStrategy!.strategy.name;
+  String? get _folderId => _isCloud
+      ? widget.cloudStrategy!.strategy.folderID
+      : widget.localStrategy!.folderId;
+  GridItem get _gridItem => _isCloud
+      ? StrategyItem.cloud(_strategyId)
+      : StrategyItem.local(_strategyId);
   MapValue? get _mapValue =>
       widget.localStrategy?.mapData ?? widget.cloudStrategy?.strategy.mapData;
   bool get _isAttack {
@@ -284,22 +290,13 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
 
         return Padding(
           padding: const EdgeInsets.all(strategyTileGutterOutset),
-          child: Draggable<GridItem>(
+          child: LibraryDraggable(
             data: _isCloud
                 ? StrategyItem.cloud(_strategyId)
                 : StrategyItem.local(_strategyId),
-            // A finger on a card scrolls the library; it never picks the card up.
-            maxSimultaneousDrags:
-                widget.canMove && !isMoving && !FormFactor.of(context).isTouch
-                    ? null
-                    : 0,
-            dragAnchorStrategy: pointerDragAnchorStrategy,
-            onDragUpdate: (details) =>
-                _dragTiltController.addDelta(details.delta.dx),
-            feedback: TiltDragFeedback(
-              controller: _dragTiltController,
-              child: StrategyTileDragPreview(data: viewData),
-            ),
+            enabled: widget.canMove && !isMoving,
+            feedback: StrategyTileDragPreview(data: viewData),
+            onHold: (at) => _menuKey.currentState?.openAt(at),
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               onEnter: (_) => setState(() => _isHovered = true),
@@ -307,6 +304,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
               child: AbsorbPointer(
                 absorbing: _isLoading || isMoving,
                 child: ContextMenuRegion(
+                  key: _menuKey,
                   controller: _rightClickMenuController,
                   items: menuItems,
                   child: GestureDetector(
@@ -417,6 +415,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
                                           _menuButtonController.isOpen;
                                     },
                                     child: ShadIconButton.secondary(
+                                      key: const ValueKey('card-menu'),
                                       width: 28,
                                       height: 28,
                                       onPressed: _handleMenuButtonPressed,
@@ -470,7 +469,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
         ref.read(cloudLibraryShowsCopyProvider),
       );
 
-  List<ShadContextMenuItem> _buildMenuItems({required bool isPinned}) {
+  List<Widget> _buildMenuItems({required bool isPinned}) {
     final l10n = context.l10n;
     final id = _strategyId;
     return [
@@ -505,6 +504,14 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
               }
             : null,
         child: Text(l10n.strategyTileDuplicate),
+      ),
+      MoveToFolderMenuItem(
+        item: _gridItem,
+        name: _strategyName,
+        currentFolderId: _folderId,
+        enabled: widget.canMove,
+        closeMenus: _closeMenus,
+        refusedOffline: _refusedOffline,
       ),
       // Signed in, a strategy on this device can join the cloud library.
       if (widget.showDeviceBadge)

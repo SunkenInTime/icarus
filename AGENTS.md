@@ -27,11 +27,20 @@ Never resolve a conflict silently, drop an op after retries without telling the 
 
 Edits hit the canvas immediately and the queue catches up behind them. The network is never in the interaction loop.
 
+## Tests
+
+Waiting on tests is Dara's time. The suite already has thousands.
+
+- Default to no new test. One earns its place by going red without the change and catching something a player would notice, such as lost work, a misplaced item or a broken control. Otherwise write `Tests kept: none` in the PR.
+- Locally, run only the affected test file, or one case with `--plain-name`. Leave the full Flutter suite and the long random sweeps to CI, which runs them in parallel. For Convex changes, run `npx tsc --noEmit && npm run test:convex`, about 30 seconds.
+- Prove a change once, then push. That is a test going from red to green, or one look in the running build for what a test can't see. The script for that look is throwaway: leave it out of the PR.
+- Test tools (`tool/drive`, helpers under `test/`) get tests only for the guards that keep them off production and keep passwords out of output. Check anything else in a tool by using it.
+
 ## Working rules
 
+- Before every push, run `node tool/repo_policy.mjs check` (about 3 seconds, nothing to install). CI runs the same command on your branch merged with main, so merge `origin/main` first if you are behind.
 - Never edit `*.g.dart` or `convex/_generated/`. Regenerate with `fvm dart run build_runner build --delete-conflicting-outputs` or `npx convex dev`.
-- Prove Convex changes with `npx tsc --noEmit && npm run test:convex`.
-- See changes in a running build: `tool/drive/README.md`.
+- See changes in a running build, signed in: `tool/drive/app up` on Linux keeps it open while you work, and `replay` is the final proof. `tool/drive/README.md` has a worked example, other machines and two-player runs.
 - Test accounts live outside the repo, in `~/.agents/secrets/icarus/test-accounts.md` on Dara's Windows PC. Never copy a password into the repo, a PR or a report.
 - A PR that turns a code path off deletes it, or links the issue that will. Remove a sealed union case when its last branch goes.
 - Do not add bundled skills or generated agent guidance to the repo.
