@@ -246,6 +246,34 @@ class AbilityProvider extends Notifier<List<PlacedAbility>> {
     state = newState;
   }
 
+  /// Draws the ranges of the ability [id] at [percent] of their full strength,
+  /// as one undo step.
+  void setRangeOpacity(String id, int percent) {
+    if (!ref.canEditPages) return;
+    final newState = [...state];
+    final index = PlacedWidget.getIndexByID(id, newState);
+    if (index < 0 || (newState[index].rangeOpacityPercent ?? 100) == percent) {
+      return;
+    }
+    // Written full before the snapshot, so undoing a first change sends 100:
+    // a write that left the field out would keep it on the server.
+    final item = newState[index]..rangeOpacityPercent ??= 100;
+    final before = ActionObjectState.ability(item);
+    item.rangeOpacityPercent = percent;
+    ref.read(actionProvider.notifier).addAction(
+          UserAction(
+            type: ActionType.edit,
+            id: id,
+            group: ActionGroup.ability,
+            objectDelta: ObjectHistoryDelta(
+              before: before,
+              after: ActionObjectState.ability(item),
+            ),
+          ),
+        );
+    state = newState;
+  }
+
   void setCaption(String id, String caption) {
     if (!ref.canEditPages) return;
     final newState = [...state];

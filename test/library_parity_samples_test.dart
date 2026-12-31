@@ -109,7 +109,8 @@ Future<Map<String, Object?>> _samples() async {
   }
   final pages = await _fixturePages();
   final ability = pages.expand((page) => page.abilityData).first
-    ..wallPath = const [Offset(12, 0), Offset(24, 6)];
+    ..wallPath = const [Offset(12, 0), Offset(24, 6)]
+    ..rangeOpacityPercent = 25;
   for (final (kind, data) in [
     ('utility', mapDoors.first.row(id: 'sample').toJson()),
     (

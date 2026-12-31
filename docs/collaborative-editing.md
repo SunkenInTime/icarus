@@ -80,4 +80,5 @@ field it would drop it and its next save would delete it for everyone. Each
 such field is listed in `LATER_ELEMENT_FIELDS` (`convex/lib/elementFields.ts`)
 with a level. Reads leave out fields past the client's level, and a write that
 omits a stored later field keeps it. `caption` and `wallPath` are cleared by
-writing them empty; `mapDoor` and `isZone` are never cleared once set.
+writing them empty, and `rangeOpacityPercent` by writing 100; `mapDoor` and
+`isZone` are never cleared once set.

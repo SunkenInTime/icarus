@@ -117,6 +117,7 @@ const laterElementFields = [
   LaterField('wallPath', 2, {ElementKind.ability}, ClearedBy(<Object?>[])),
   LaterField('mapDoor', 3, {ElementKind.utility}, NeverCleared()),
   LaterField('isZone', 4, {ElementKind.utility}, NeverCleared()),
+  LaterField('rangeOpacityPercent', 5, {ElementKind.ability}, ClearedBy(100)),
 ];
 
 const pictureIdField = 'assetId';

@@ -14,6 +14,7 @@ const _keptFields = [
   'wallPath',
   'mapDoor',
   'isZone',
+  'rangeOpacityPercent',
 ];
 
 final mustGenerate = [

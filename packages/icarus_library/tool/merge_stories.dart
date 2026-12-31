@@ -100,6 +100,7 @@ final _wall = _element('wall', ElementKind.ability, {
   'wallPath': [
     {'x': 3, 'y': 0},
   ],
+  'rangeOpacityPercent': 25,
 });
 
 final _door = _element('door', ElementKind.utility, {
@@ -500,8 +501,8 @@ List<MergeStory> mergeStories() {
       },
     ),
     MergeStory(
-      'a build that predates them keeps the picture, caption, wall, door and '
-      'zone when it moves the item',
+      'a build that predates them keeps the picture, caption, wall, opacity, '
+      'door and zone when it moves the item',
       ops: [
         _olderBuildMove(_picture, {'x': 1, 'y': 2}),
         _olderBuildMove(_wall, {'x': 1, 'y': 3}),
@@ -520,6 +521,7 @@ List<MergeStory> mergeStories() {
           'wallPath': [
             {'x': 3, 'y': 0},
           ],
+          'rangeOpacityPercent': 25,
         },
         'door': {
           'position': {'x': 1, 'y': 4},

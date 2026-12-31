@@ -94,6 +94,29 @@ List<AbilityLookPart> defaultableAbilityLookParts(
 }) =>
     blocksSight(info) ? const [] : abilityLookParts(info, isLanding: isLanding);
 
+/// Whether [info] draws anything but its icon, so strength means something.
+bool hasAbilityRange(AbilityInfo info) => switch (info.abilityData) {
+      GuidedWallAbility() => true,
+      BaseAbility() => AbilityVisionConeSpec.forAbility(info) != null,
+      RotatableImageAbility() || null => false,
+      _ => true,
+    };
+
+/// Whether [placed] shows any of its range now.
+bool showsAbilityRange(PlacedAbility placed) {
+  final state = placed.visualState;
+  final info = placed.data;
+  return switch (info.abilityData) {
+    _ when !hasAbilityRange(info) => false,
+    GuidedWallAbility() => placed.wallPath?.isNotEmpty ?? false,
+    ImageAbility() => true,
+    final ability when supportsAbilityInactiveState(ability) => true,
+    DeadlockBarrierMeshAbility() => state.showRangeFill,
+    _ => abilityLookParts(info, isLanding: false)
+        .any((part) => part.isShownIn(state)),
+  };
+}
+
 String abilityLookKey(AbilityInfo info) => '${info.type.name}/${info.index}';
 
 Set<AbilityLookPart> hiddenAbilityLookParts(AppPreferences preferences) => {

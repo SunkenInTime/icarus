@@ -85,6 +85,7 @@ List<Object> _itemsWithEveryLaterField() => [
         data: AgentData.agents[AgentType.harbor]!.abilities[1],
         position: const Offset(1, 2),
         wallPath: const [Offset(1, 2), Offset(3, 4)],
+        rangeOpacityPercent: 25,
       )..caption = 'caption',
       PlacedText(id: 'captioned-text', position: const Offset(1, 2))
         ..caption = 'caption',

@@ -22,6 +22,7 @@ import '../lineup_group_changes_cases.dart' as c_19;
 import '../lineup_group_order_cases.dart' as c_20;
 import '../lineup_scaling_cases.dart' as c_21;
 import '../lineup_viewer_access_cases.dart' as c_22;
+import '../placed_ability_opacity_cases.dart' as c_34;
 import '../placed_agent_node_serialization_cases.dart' as c_23;
 import '../placed_box_resize_cases.dart' as c_24;
 import '../placed_caption_cases.dart' as c_25;
@@ -57,6 +58,7 @@ void main() {
   suiteGroup('lineup_group_order', c_20.main);
   suiteGroup('lineup_scaling', c_21.main);
   suiteGroup('lineup_viewer_access', c_22.main);
+  suiteGroup('placed_ability_opacity', c_34.main);
   suiteGroup('placed_agent_node_serialization', c_23.main);
   suiteGroup('placed_box_resize', c_24.main);
   suiteGroup('placed_caption', c_25.main);

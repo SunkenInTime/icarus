@@ -127,12 +127,15 @@ class CustomSquareWidget extends ConsumerWidget {
               top: resizeButtonOffset,
               left: (scaledWidth / 2) - width / 2,
               child: supportsInactiveState
-                  ? AnimatedOpacity(
-                      key: const ValueKey('square-range-body-transition'),
-                      opacity: showRangeFill ? rangeOpacity : 0,
-                      duration: abilityStateTransitionDuration,
-                      curve: Settings.easeOut,
-                      child: wallBody,
+                  ? Opacity(
+                      opacity: rangeOpacity,
+                      child: AnimatedOpacity(
+                        key: const ValueKey('square-range-body-transition'),
+                        opacity: showRangeFill ? 1 : 0,
+                        duration: abilityStateTransitionDuration,
+                        curve: Settings.easeOut,
+                        child: wallBody,
+                      ),
                     )
                   : Opacity(
                       key: const ValueKey('square-range-body'),
@@ -144,16 +147,19 @@ class CustomSquareWidget extends ConsumerWidget {
             Positioned(
               top: resizeButtonOffset,
               left: (scaledWidth - inactiveTraceWidth) / 2,
-              child: AnimatedOpacity(
-                key: const ValueKey('inactive-wall-trace-transition'),
-                opacity: showRangeFill ? 0 : rangeOpacity,
-                duration: abilityStateTransitionDuration,
-                curve: Settings.easeOut,
-                child: IgnorePointer(
-                  child: SizedBox(
-                    width: inactiveTraceWidth,
-                    height: scaledHeight,
-                    child: InactiveWallAbilityTrace(color: color),
+              child: Opacity(
+                opacity: rangeOpacity,
+                child: AnimatedOpacity(
+                  key: const ValueKey('inactive-wall-trace-transition'),
+                  opacity: showRangeFill ? 0 : 1,
+                  duration: abilityStateTransitionDuration,
+                  curve: Settings.easeOut,
+                  child: IgnorePointer(
+                    child: SizedBox(
+                      width: inactiveTraceWidth,
+                      height: scaledHeight,
+                      child: InactiveWallAbilityTrace(color: color),
+                    ),
                   ),
                 ),
               ),

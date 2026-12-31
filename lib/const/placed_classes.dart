@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:icarus/const/abilities.dart';
@@ -306,16 +303,6 @@ class PlacedImage extends PlacedWidget {
 
   @override
   Map<String, dynamic> toJson() => _$PlacedImageToJson(this);
-}
-
-class Uint8ListConverter {
-  static String serialize(Uint8List data) {
-    return base64Encode(data);
-  }
-
-  static Uint8List deserialize(String base64String) {
-    return Uint8List.fromList(base64Decode(base64String));
-  }
 }
 
 sealed class PlacedAgentNode extends PlacedWidget {
@@ -743,6 +730,7 @@ class PlacedAbility extends PlacedWidget {
     this.visualState = const AbilityVisualState(),
     List<double>? armLengthsMeters,
     this.wallPath,
+    this.rangeOpacityPercent,
   }) : armLengthsMeters = DeadlockBarrierMeshAbility.normalizeArmLengths(
           armLengthsMeters,
         );
@@ -777,6 +765,13 @@ class PlacedAbility extends PlacedWidget {
   @JsonKey(includeIfNull: false)
   @OffsetListConverter()
   List<Offset>? wallPath;
+
+  /// How strongly this ability's ranges are drawn, in percent of their
+  /// authored look; its icon is always drawn in full. Null until an edit sets
+  /// it, then written for good: full strength again is 100 (see
+  /// LATER_ELEMENT_FIELDS in convex/lib/elementFields.ts).
+  @JsonKey(includeIfNull: false)
+  int? rangeOpacityPercent;
 
   void updateRotation(double newRotation, double newLength) {
     updateGeometry(newRotation: newRotation, newLength: newLength);
@@ -888,6 +883,7 @@ class PlacedAbility extends PlacedWidget {
     double? length,
     List<double>? armLengthsMeters,
     List<Offset>? wallPath,
+    int? rangeOpacityPercent,
     AbilityVisualState? visualState,
     String? id,
     bool? isAlly,
@@ -907,6 +903,7 @@ class PlacedAbility extends PlacedWidget {
         armLengthsMeters ?? this.armLengthsMeters,
       ),
       wallPath: path == null ? null : List<Offset>.of(path),
+      rangeOpacityPercent: rangeOpacityPercent ?? this.rangeOpacityPercent,
     )..caption = caption;
   }
 
