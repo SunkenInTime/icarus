@@ -132,7 +132,8 @@ class _RangeOpacityRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    return Padding(
+    return Container(
+      width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
