@@ -81,14 +81,10 @@ void main() {
       expect(read.languageCode, 'ja');
       expect(read.abilityLookHiddenParts, isEmpty);
       expect(read.abilityLookExceptions, isEmpty);
-      expect(read.abilityLookRangeOpacityPercent, 100);
       for (final agent in AgentData.agents.values) {
         for (final info in agent.abilities) {
           final look = placedAbilityLook(info, read, isLanding: false);
           expect(look.toJson(), const AbilityVisualState().toJson(),
-              reason: '${agent.name} ${info.name}');
-          expect(
-              placedAbilityRangeOpacity(info, read, isLanding: false), isNull,
               reason: '${agent.name} ${info.name}');
         }
       }

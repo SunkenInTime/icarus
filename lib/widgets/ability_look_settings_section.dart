@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/abilities.dart';
-import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -39,9 +38,7 @@ class _AbilityLookSettingsSectionState
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final preferences = ref.watch(appPreferencesProvider);
-    final hidden = hiddenAbilityLookParts(preferences);
-    final opacity = preferences.abilityLookRangeOpacityPercent;
+    final hidden = hiddenAbilityLookParts(ref.watch(appPreferencesProvider));
     final preset = _customPicked
         ? _AbilityLookPreset.custom
         : hidden.isEmpty
@@ -89,13 +86,8 @@ class _AbilityLookSettingsSectionState
             },
           ),
           const SizedBox(height: 14),
-          _AbilityLookPreview(
-            hidden: hidden,
-            strength: abilityRangeStrength(opacity),
-          ),
-          const SizedBox(height: 8),
-          _RangeOpacityRow(percent: opacity),
-          const SizedBox(height: 12),
+          _AbilityLookPreview(hidden: hidden),
+          const SizedBox(height: 16),
           Text(
             l10n.abilityLookShowWhenPlaced,
             style: ShadTheme.of(context).textTheme.small.copyWith(
@@ -117,60 +109,6 @@ class _AbilityLookSettingsSectionState
           ],
           const SizedBox(height: 12),
           const _AbilityLookExceptions(),
-        ],
-      ),
-    );
-  }
-}
-
-/// How strongly every newly placed ability draws its ranges.
-class _RangeOpacityRow extends ConsumerWidget {
-  const _RangeOpacityRow({required this.percent});
-
-  final int percent;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12,
-        runSpacing: 8,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l10n.abilityLookRangeOpacity),
-              const SizedBox(height: 2),
-              Text(
-                l10n.abilityLookRangeOpacityNote,
-                style: ShadTheme.of(context).textTheme.small.copyWith(
-                      color: Settings.tacticalVioletTheme.mutedForeground,
-                      fontSize: 12,
-                      height: 1.35,
-                    ),
-              ),
-            ],
-          ),
-          CustomSegmentedTabs<int>(
-            key: const ValueKey('ability-look-range-opacity'),
-            compactness: 0.6,
-            value: percent,
-            items: [
-              for (final step in abilityRangeOpacitySteps)
-                SegmentedTabItem(
-                  value: step,
-                  child: Text(l10n.shapeToolsOpacityPercent(step)),
-                ),
-            ],
-            onChanged: ref
-                .read(appPreferencesProvider.notifier)
-                .setAbilityLookRangeOpacity,
-          ),
         ],
       ),
     );
@@ -262,10 +200,9 @@ double _previewScale(double width) => (width / 800).clamp(0.45, 1.0);
 double _previewChipSize(double scale) => 26 * scale.clamp(0.7, 1.0);
 
 class _AbilityLookPreview extends StatelessWidget {
-  const _AbilityLookPreview({required this.hidden, required this.strength});
+  const _AbilityLookPreview({required this.hidden});
 
   final Set<AbilityLookPart> hidden;
-  final double strength;
 
   @override
   Widget build(BuildContext context) {
@@ -287,7 +224,7 @@ class _AbilityLookPreview extends StatelessWidget {
               for (final part in AbilityLookPart.values)
                 Positioned.fill(
                   child: AnimatedOpacity(
-                    opacity: hidden.contains(part) ? 0 : strength,
+                    opacity: hidden.contains(part) ? 0 : 1,
                     duration: const Duration(milliseconds: 200),
                     curve: Settings.easeOut,
                     child: CustomPaint(painter: _PreviewPartPainter(part)),
@@ -408,16 +345,11 @@ class _AbilityChip extends StatelessWidget {
   }
 }
 
-String _exceptionLabel(AppLocalizations l10n, AbilityLookException look) =>
-    switch (look.opacityPercent) {
-      null => l10n.abilityLookIconOnly,
-      final percent => l10n.abilityLookOpacity(percent),
-    };
-
 List<AbilityInfo> _abilitiesWithALook() => [
       for (final agent in AgentData.agents.values)
         for (final info in agent.abilities)
-          if (hasAbilityRange(info)) info,
+          if (defaultableAbilityLookParts(info, isLanding: false).isNotEmpty)
+            info,
     ];
 
 class _AbilityLookExceptions extends ConsumerStatefulWidget {
@@ -441,10 +373,12 @@ class _AbilityLookExceptionsState
   }
 
   void _add(AbilityInfo info, AppPreferences preferences) {
-    ref.read(appPreferencesProvider.notifier).setAbilityLookException(
-          abilityLookKey(info),
-          firstAbilityLookException(info, preferences).name,
-        );
+    final look = hiddenAbilityLookParts(preferences).isEmpty
+        ? AbilityLookException.iconOnly
+        : AbilityLookException.full;
+    ref
+        .read(appPreferencesProvider.notifier)
+        .setAbilityLookException(abilityLookKey(info), look.name);
     _search.clear();
     setState(() {});
   }
@@ -512,10 +446,7 @@ class _AbilityLookExceptionsState
                       const SizedBox(height: 2),
                       Text(
                         exceptions.isEmpty
-                            ? hiddenAbilityLookParts(preferences).isEmpty &&
-                                    preferences
-                                            .abilityLookRangeOpacityPercent ==
-                                        100
+                            ? hiddenAbilityLookParts(preferences).isEmpty
                                 ? l10n.abilityLookExceptionsNone(
                                     l10n.gameName('Haunt'))
                                 : l10n.abilityLookExceptionsNoneFull(
@@ -576,7 +507,8 @@ class _AbilityLookExceptionsState
                         for (final info in results)
                           _AbilitySearchResult(
                             info: info,
-                            adds: firstAbilityLookException(info, preferences),
+                            addsIconOnly:
+                                hiddenAbilityLookParts(preferences).isEmpty,
                             onTap: () => _add(info, preferences),
                           ),
                         if (query.isNotEmpty && results.isEmpty)
@@ -657,12 +589,12 @@ class _AbilitySearchField extends StatelessWidget {
 class _AbilitySearchResult extends StatelessWidget {
   const _AbilitySearchResult({
     required this.info,
-    required this.adds,
+    required this.addsIconOnly,
     required this.onTap,
   });
 
   final AbilityInfo info;
-  final AbilityLookException adds;
+  final bool addsIconOnly;
   final VoidCallback onTap;
 
   @override
@@ -706,7 +638,7 @@ class _AbilitySearchResult extends StatelessWidget {
               Icon(LucideIcons.plus, size: 13, color: theme.mutedForeground),
               const SizedBox(width: 4),
               Text(
-                _exceptionLabel(l10n, adds),
+                addsIconOnly ? l10n.abilityLookIconOnly : l10n.abilityLookFull,
                 style: muted,
               ),
             ],
@@ -728,6 +660,10 @@ class _AbilityExceptionRow extends ConsumerWidget {
     const theme = Settings.tacticalVioletTheme;
     final l10n = context.l10n;
     final key = abilityLookKey(info);
+    String label(AbilityLookException value) => switch (value) {
+          AbilityLookException.iconOnly => l10n.abilityLookIconOnly,
+          AbilityLookException.full => l10n.abilityLookFull,
+        };
     final preferences = ref.read(appPreferencesProvider.notifier);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -759,15 +695,11 @@ class _AbilityExceptionRow extends ConsumerWidget {
           ShadSelect<AbilityLookException>(
             key: ValueKey('ability-look-exception-$key-${look.name}'),
             initialValue: look,
-            minWidth: 152,
-            selectedOptionBuilder: (context, value) =>
-                Text(_exceptionLabel(l10n, value)),
+            minWidth: 132,
+            selectedOptionBuilder: (context, value) => Text(label(value)),
             options: [
-              for (final value in abilityLookExceptionsOf(info))
-                ShadOption(
-                  value: value,
-                  child: Text(_exceptionLabel(l10n, value)),
-                ),
+              for (final value in AbilityLookException.values)
+                ShadOption(value: value, child: Text(label(value))),
             ],
             onChanged: (value) {
               if (value == null) return;

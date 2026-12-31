@@ -117,12 +117,6 @@ class AbiilityBar extends ConsumerWidget {
                         isLanding: ref.watch(interactionStateProvider) ==
                             InteractionState.lineUpPlacing,
                       ),
-                      rangeOpacityPercent: placedAbilityRangeOpacity(
-                        ability,
-                        ref.watch(appPreferencesProvider),
-                        isLanding: ref.watch(interactionStateProvider) ==
-                            InteractionState.lineUpPlacing,
-                      ),
                     ),
                   ),
                 ),

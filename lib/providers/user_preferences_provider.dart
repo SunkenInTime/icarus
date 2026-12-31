@@ -170,9 +170,6 @@ class AppPreferences extends HiveObject {
   final List<String> abilityLookHiddenParts;
   final Map<String, String> abilityLookExceptions;
 
-  /// How strongly a newly placed ability draws its ranges, in percent.
-  final int abilityLookRangeOpacityPercent;
-
   AppPreferences({
     required this.defaultThemeProfileIdForNewStrategies,
     this.autosaveEnabled = true,
@@ -204,7 +201,6 @@ class AppPreferences extends HiveObject {
     this.languageCode,
     List<String>? abilityLookHiddenParts,
     Map<String, String>? abilityLookExceptions,
-    this.abilityLookRangeOpacityPercent = 100,
   })  : customColorValues = List.unmodifiable(customColorValues ?? const []),
         customShortcutBindings =
             Map.unmodifiable(customShortcutBindings ?? const {}),
@@ -245,7 +241,6 @@ class AppPreferences extends HiveObject {
     String? Function()? languageCode,
     List<String>? abilityLookHiddenParts,
     Map<String, String>? abilityLookExceptions,
-    int? abilityLookRangeOpacityPercent,
   }) {
     return AppPreferences(
       defaultThemeProfileIdForNewStrategies:
@@ -294,8 +289,6 @@ class AppPreferences extends HiveObject {
           abilityLookHiddenParts ?? this.abilityLookHiddenParts,
       abilityLookExceptions:
           abilityLookExceptions ?? this.abilityLookExceptions,
-      abilityLookRangeOpacityPercent:
-          abilityLookRangeOpacityPercent ?? this.abilityLookRangeOpacityPercent,
     );
   }
 }
@@ -808,12 +801,6 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
       (current) => current.copyWith(
         abilityLookHiddenParts: parts.toSet().toList(growable: false),
       ),
-    );
-  }
-
-  Future<void> setAbilityLookRangeOpacity(int percent) {
-    return _updatePreferences(
-      (current) => current.copyWith(abilityLookRangeOpacityPercent: percent),
     );
   }
 

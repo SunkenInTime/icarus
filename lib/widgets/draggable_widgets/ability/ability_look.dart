@@ -30,22 +30,7 @@ enum AbilityLookPart {
       };
 }
 
-/// How one ability starts instead of the look every ability gets. The ones
-/// with a strength show every part, that strong. Saved by name, and a build
-/// that doesn't know a name ignores it.
-enum AbilityLookException {
-  iconOnly(null),
-  opacity25(25),
-  opacity50(50),
-  opacity75(75),
-  full(100);
-
-  const AbilityLookException(this.opacityPercent);
-
-  /// Null leaves the strength every ability gets, for when its range is
-  /// shown later.
-  final int? opacityPercent;
-}
+enum AbilityLookException { iconOnly, full }
 
 bool supportsAbilityInactiveState(Ability? ability) {
   return switch (ability) {
@@ -132,42 +117,12 @@ bool showsAbilityRange(PlacedAbility placed) {
   };
 }
 
-/// The looks [info] can be given as an exception.
-List<AbilityLookException> abilityLookExceptionsOf(AbilityInfo info) => [
-      for (final look in AbilityLookException.values)
-        if (look != AbilityLookException.iconOnly ||
-            defaultableAbilityLookParts(info, isLanding: false).isNotEmpty)
-          look,
-    ];
-
 String abilityLookKey(AbilityInfo info) => '${info.type.name}/${info.index}';
 
 Set<AbilityLookPart> hiddenAbilityLookParts(AppPreferences preferences) => {
       for (final name in preferences.abilityLookHiddenParts)
         if (AbilityLookPart.values.asNameMap()[name] case final part?) part,
     };
-
-/// The strength [info] starts at when it is no exception. What blocks sight
-/// stays whole, as it does when parts are hidden: a faint smoke has no icon to
-/// find it by.
-int _everyAbilityRangeOpacity(AbilityInfo info, AppPreferences preferences) =>
-    blocksSight(info) ? 100 : preferences.abilityLookRangeOpacityPercent;
-
-/// What [info] starts as when it is first made an exception: unlike the look
-/// every ability gets, so adding it changes something.
-AbilityLookException firstAbilityLookException(
-  AbilityInfo info,
-  AppPreferences preferences,
-) {
-  final parts = defaultableAbilityLookParts(info, isLanding: false);
-  if (_everyAbilityRangeOpacity(info, preferences) != 100 ||
-      parts.any(hiddenAbilityLookParts(preferences).contains)) {
-    return AbilityLookException.full;
-  }
-  return parts.isEmpty
-      ? AbilityLookException.opacity50
-      : AbilityLookException.iconOnly;
-}
 
 AbilityLookException? abilityLookExceptionFor(
   AppPreferences preferences,
@@ -184,28 +139,11 @@ AbilityVisualState placedAbilityLook(
   final hidden = switch (abilityLookExceptionFor(preferences, info)) {
     AbilityLookException.iconOnly => AbilityLookPart.values.toSet(),
     AbilityLookException.full => const <AbilityLookPart>{},
-    // A landing can't carry the strength (see [placedAbilityRangeOpacity]), so
-    // it doesn't take the full range that goes with it either.
-    AbilityLookException() when !isLanding => const <AbilityLookPart>{},
-    _ => hiddenAbilityLookParts(preferences),
+    null => hiddenAbilityLookParts(preferences),
   };
   var state = const AbilityVisualState();
   for (final part in defaultableAbilityLookParts(info, isLanding: isLanding)) {
     if (hidden.contains(part)) state = part.withShown(state, false);
   }
   return state;
-}
-
-/// The strength a newly placed [info] starts at, or null for full strength,
-/// which is saved as nothing. Not for a lineup's landing: builds already
-/// shipped rewrite lineups whole and would erase it for everyone.
-int? placedAbilityRangeOpacity(
-  AbilityInfo info,
-  AppPreferences preferences, {
-  required bool isLanding,
-}) {
-  if (isLanding || !hasAbilityRange(info)) return null;
-  final percent = abilityLookExceptionFor(preferences, info)?.opacityPercent ??
-      _everyAbilityRangeOpacity(info, preferences);
-  return percent == 100 ? null : percent;
 }
