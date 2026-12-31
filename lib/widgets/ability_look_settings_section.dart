@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/abilities.dart';
+import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -38,7 +39,9 @@ class _AbilityLookSettingsSectionState
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final hidden = hiddenAbilityLookParts(ref.watch(appPreferencesProvider));
+    final preferences = ref.watch(appPreferencesProvider);
+    final hidden = hiddenAbilityLookParts(preferences);
+    final opacity = preferences.abilityLookRangeOpacityPercent;
     final preset = _customPicked
         ? _AbilityLookPreset.custom
         : hidden.isEmpty
@@ -86,8 +89,13 @@ class _AbilityLookSettingsSectionState
             },
           ),
           const SizedBox(height: 14),
-          _AbilityLookPreview(hidden: hidden),
-          const SizedBox(height: 16),
+          _AbilityLookPreview(
+            hidden: hidden,
+            strength: abilityRangeStrength(opacity),
+          ),
+          const SizedBox(height: 8),
+          _RangeOpacityRow(percent: opacity),
+          const SizedBox(height: 12),
           Text(
             l10n.abilityLookShowWhenPlaced,
             style: ShadTheme.of(context).textTheme.small.copyWith(
@@ -109,6 +117,59 @@ class _AbilityLookSettingsSectionState
           ],
           const SizedBox(height: 12),
           const _AbilityLookExceptions(),
+        ],
+      ),
+    );
+  }
+}
+
+/// How strongly every newly placed ability draws its ranges.
+class _RangeOpacityRow extends ConsumerWidget {
+  const _RangeOpacityRow({required this.percent});
+
+  final int percent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 8,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l10n.abilityLookRangeOpacity),
+              const SizedBox(height: 2),
+              Text(
+                l10n.abilityLookRangeOpacityLineups,
+                style: ShadTheme.of(context).textTheme.small.copyWith(
+                      color: Settings.tacticalVioletTheme.mutedForeground,
+                      fontSize: 12,
+                      height: 1.35,
+                    ),
+              ),
+            ],
+          ),
+          CustomSegmentedTabs<int>(
+            key: const ValueKey('ability-look-range-opacity'),
+            compactness: 0.6,
+            value: percent,
+            items: [
+              for (final step in abilityRangeOpacitySteps)
+                SegmentedTabItem(
+                  value: step,
+                  child: Text(l10n.shapeToolsOpacityPercent(step)),
+                ),
+            ],
+            onChanged: ref
+                .read(appPreferencesProvider.notifier)
+                .setAbilityLookRangeOpacity,
+          ),
         ],
       ),
     );
@@ -200,9 +261,10 @@ double _previewScale(double width) => (width / 800).clamp(0.45, 1.0);
 double _previewChipSize(double scale) => 26 * scale.clamp(0.7, 1.0);
 
 class _AbilityLookPreview extends StatelessWidget {
-  const _AbilityLookPreview({required this.hidden});
+  const _AbilityLookPreview({required this.hidden, required this.strength});
 
   final Set<AbilityLookPart> hidden;
+  final double strength;
 
   @override
   Widget build(BuildContext context) {
@@ -224,7 +286,7 @@ class _AbilityLookPreview extends StatelessWidget {
               for (final part in AbilityLookPart.values)
                 Positioned.fill(
                   child: AnimatedOpacity(
-                    opacity: hidden.contains(part) ? 0 : 1,
+                    opacity: hidden.contains(part) ? 0 : strength,
                     duration: const Duration(milliseconds: 200),
                     curve: Settings.easeOut,
                     child: CustomPaint(painter: _PreviewPartPainter(part)),
@@ -345,26 +407,10 @@ class _AbilityChip extends StatelessWidget {
   }
 }
 
-/// What an ability just added to the exceptions starts as: unlike the look
-/// above it, so adding it changes something.
-AbilityLookException _firstException(
-  AbilityInfo info,
-  AppPreferences preferences,
-) {
-  if (!abilityLookExceptionsOf(info).contains(AbilityLookException.iconOnly)) {
-    return AbilityLookException.opacity50;
-  }
-  return hiddenAbilityLookParts(preferences).isEmpty
-      ? AbilityLookException.iconOnly
-      : AbilityLookException.full;
-}
-
 String _exceptionLabel(AppLocalizations l10n, AbilityLookException look) =>
-    switch (look) {
-      AbilityLookException.iconOnly => l10n.abilityLookIconOnly,
-      AbilityLookException.full => l10n.abilityLookFull,
-      AbilityLookException(:final opacityPercent) =>
-        l10n.shapeToolsOpacityPercent(opacityPercent),
+    switch (look.opacityPercent) {
+      null => l10n.abilityLookIconOnly,
+      final percent => l10n.abilityLookOpacity(percent),
     };
 
 List<AbilityInfo> _abilitiesWithALook() => [
@@ -396,7 +442,7 @@ class _AbilityLookExceptionsState
   void _add(AbilityInfo info, AppPreferences preferences) {
     ref.read(appPreferencesProvider.notifier).setAbilityLookException(
           abilityLookKey(info),
-          _firstException(info, preferences).name,
+          firstAbilityLookException(info, preferences).name,
         );
     _search.clear();
     setState(() {});
@@ -465,7 +511,10 @@ class _AbilityLookExceptionsState
                       const SizedBox(height: 2),
                       Text(
                         exceptions.isEmpty
-                            ? hiddenAbilityLookParts(preferences).isEmpty
+                            ? hiddenAbilityLookParts(preferences).isEmpty &&
+                                    preferences
+                                            .abilityLookRangeOpacityPercent ==
+                                        100
                                 ? l10n.abilityLookExceptionsNone(
                                     l10n.gameName('Haunt'))
                                 : l10n.abilityLookExceptionsNoneFull(
@@ -526,7 +575,7 @@ class _AbilityLookExceptionsState
                         for (final info in results)
                           _AbilitySearchResult(
                             info: info,
-                            adds: _firstException(info, preferences),
+                            adds: firstAbilityLookException(info, preferences),
                             onTap: () => _add(info, preferences),
                           ),
                         if (query.isNotEmpty && results.isEmpty)

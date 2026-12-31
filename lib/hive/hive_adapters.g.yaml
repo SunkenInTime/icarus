@@ -373,7 +373,7 @@ types:
         index: 4
   AppPreferences:
     typeId: 28
-    nextIndex: 31
+    nextIndex: 32
     fields:
       defaultThemeProfileIdForNewStrategies:
         index: 0
@@ -435,6 +435,8 @@ types:
         index: 29
       abilityLookExceptions:
         index: 30
+      abilityLookRangeOpacityPercent:
+        index: 31
   PlacedViewConeAgent:
     typeId: 29
     nextIndex: 12

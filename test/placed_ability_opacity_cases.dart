@@ -502,6 +502,57 @@ void main() {
       );
     });
 
+    test('differ from the strength every other ability starts at', () {
+      final rendezvous = _info(AgentType.chamber, 2);
+      final everyOther = _info(AgentType.omen, 2);
+      for (final (look, percent) in [
+        (AbilityLookException.full, null),
+        (AbilityLookException.opacity25, 25),
+        // For when its range is shown again.
+        (AbilityLookException.iconOnly, 50),
+      ]) {
+        final saved = preferences(rendezvous, look)
+            .copyWith(abilityLookRangeOpacityPercent: 50);
+        expect(placedAbilityRangeOpacity(rendezvous, saved, isLanding: false),
+            percent);
+        expect(placedAbilityRangeOpacity(everyOther, saved, isLanding: false),
+            50);
+        expect(placedAbilityRangeOpacity(everyOther, saved, isLanding: true),
+            isNull);
+      }
+    });
+
+    test('change something as soon as an ability is added', () {
+      for (final hidden in [
+        const <AbilityLookPart>[],
+        [AbilityLookPart.visionCone],
+        AbilityLookPart.values,
+      ]) {
+        for (final percent in abilityRangeOpacitySteps) {
+          final page = AppPreferences(
+            defaultThemeProfileIdForNewStrategies: 'profile',
+            abilityLookHiddenParts: [for (final part in hidden) part.name],
+            abilityLookRangeOpacityPercent: percent,
+          );
+          for (final agent in AgentData.agents.values) {
+            for (final info in agent.abilities) {
+              if (!hasAbilityRange(info)) continue;
+              final added = page.copyWith(abilityLookExceptions: {
+                abilityLookKey(info):
+                    firstAbilityLookException(info, page).name,
+              });
+              Object placed(AppPreferences saved) => jsonEncode([
+                    placedAbilityLook(info, saved, isLanding: false),
+                    placedAbilityRangeOpacity(info, saved, isLanding: false),
+                  ]);
+              expect(placed(added), isNot(placed(page)),
+                  reason: '${info.name}, $hidden hidden, $percent%');
+            }
+          }
+        }
+      }
+    });
+
     test('offer icon only just where there are parts to hide', () {
       expect(abilityLookExceptionsOf(_info(AgentType.omen, 2)),
           isNot(contains(AbilityLookException.iconOnly)));

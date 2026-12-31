@@ -1136,13 +1136,15 @@ class AppPreferencesAdapter extends TypeAdapter<AppPreferences> {
       languageCode: fields[28] as String?,
       abilityLookHiddenParts: (fields[29] as List?)?.cast<String>(),
       abilityLookExceptions: (fields[30] as Map?)?.cast<String, String>(),
+      abilityLookRangeOpacityPercent:
+          fields[31] == null ? 100 : (fields[31] as num).toInt(),
     );
   }
 
   @override
   void write(BinaryWriter writer, AppPreferences obj) {
     writer
-      ..writeByte(30)
+      ..writeByte(31)
       ..writeByte(0)
       ..write(obj.defaultThemeProfileIdForNewStrategies)
       ..writeByte(1)
@@ -1202,7 +1204,9 @@ class AppPreferencesAdapter extends TypeAdapter<AppPreferences> {
       ..writeByte(29)
       ..write(obj.abilityLookHiddenParts)
       ..writeByte(30)
-      ..write(obj.abilityLookExceptions);
+      ..write(obj.abilityLookExceptions)
+      ..writeByte(31)
+      ..write(obj.abilityLookRangeOpacityPercent);
   }
 
   @override

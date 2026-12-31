@@ -30,19 +30,21 @@ enum AbilityLookPart {
       };
 }
 
-/// How one ability starts instead of the look above it. The percents show
-/// every part, that strong. Saved by name, and a build that doesn't know a
-/// name ignores it.
+/// How one ability starts instead of the look every ability gets. The ones
+/// with a strength show every part, that strong. Saved by name, and a build
+/// that doesn't know a name ignores it.
 enum AbilityLookException {
-  iconOnly,
+  iconOnly(null),
   opacity25(25),
   opacity50(50),
   opacity75(75),
-  full;
+  full(100);
 
-  const AbilityLookException([this.opacityPercent = 100]);
+  const AbilityLookException(this.opacityPercent);
 
-  final int opacityPercent;
+  /// Null leaves the strength every ability gets, for when its range is
+  /// shown later.
+  final int? opacityPercent;
 }
 
 bool supportsAbilityInactiveState(Ability? ability) {
@@ -145,6 +147,22 @@ Set<AbilityLookPart> hiddenAbilityLookParts(AppPreferences preferences) => {
         if (AbilityLookPart.values.asNameMap()[name] case final part?) part,
     };
 
+/// What [info] starts as when it is first made an exception: unlike the look
+/// every ability gets, so adding it changes something.
+AbilityLookException firstAbilityLookException(
+  AbilityInfo info,
+  AppPreferences preferences,
+) {
+  final parts = defaultableAbilityLookParts(info, isLanding: false);
+  if (preferences.abilityLookRangeOpacityPercent != 100 ||
+      parts.any(hiddenAbilityLookParts(preferences).contains)) {
+    return AbilityLookException.full;
+  }
+  return parts.isEmpty
+      ? AbilityLookException.opacity50
+      : AbilityLookException.iconOnly;
+}
+
 AbilityLookException? abilityLookExceptionFor(
   AppPreferences preferences,
   AbilityInfo info,
@@ -181,6 +199,7 @@ int? placedAbilityRangeOpacity(
   required bool isLanding,
 }) {
   if (isLanding || !hasAbilityRange(info)) return null;
-  final percent = abilityLookExceptionFor(preferences, info)?.opacityPercent;
+  final percent = abilityLookExceptionFor(preferences, info)?.opacityPercent ??
+      preferences.abilityLookRangeOpacityPercent;
   return percent == 100 ? null : percent;
 }

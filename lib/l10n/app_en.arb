@@ -2731,6 +2731,24 @@
   "@abilityLookShowWhenPlaced": {
     "description": "Label above the checkboxes for each part of an ability's look."
   },
+  "abilityLookRangeOpacity": "Range opacity",
+  "@abilityLookRangeOpacity": {
+    "description": "Label of the setting for how strongly newly placed abilities draw their range circles, areas and walls. Icons are not affected."
+  },
+  "abilityLookRangeOpacityLineups": "Lineups stay at 100%.",
+  "@abilityLookRangeOpacityLineups": {
+    "description": "Note under Range opacity: it does not apply to lineups."
+  },
+  "abilityLookOpacity": "{percent}% opacity",
+  "@abilityLookOpacity": {
+    "description": "Look for one ability: its whole range, this strong.",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "example": "50"
+      }
+    }
+  },
   "abilityLookExceptions": "Exceptions",
   "@abilityLookExceptions": {
     "description": "Title of the list of abilities that start with their own look."
@@ -2745,9 +2763,9 @@
       }
     }
   },
-  "abilityLookExceptionsNoneFull": "None yet. Give one ability its own look, like keeping {ability} full.",
+  "abilityLookExceptionsNoneFull": "None yet. Give one ability its own look, like keeping {ability} at 100% opacity.",
   "@abilityLookExceptionsNoneFull": {
-    "description": "Shown when no ability has its own look and new abilities start as icons only.",
+    "description": "Shown when no ability has its own look and new abilities start with parts hidden or faded.",
     "placeholders": {
       "ability": {
         "type": "String",
