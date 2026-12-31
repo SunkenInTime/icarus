@@ -139,13 +139,6 @@ final Map<String, _StepHandler> _logSteps = {
                 ).toList()}',
     ]}');
   },
-  'logOpacity': (c, step, value, nth) {
-    _log('OPACITY $value ${[
-      for (final ability in c.read(abilityProvider))
-        '${ability.id}=${ability.rangeOpacityPercent}'
-            '${ability.visualState.showRangeFill ? '' : ' fill off'}',
-    ]}');
-  },
   'logDoors': (c, step, value, nth) {
     _log('DOORS $value ${changedMapDoors(
       c.read(utilityProvider),
