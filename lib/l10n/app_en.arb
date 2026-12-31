@@ -2735,9 +2735,9 @@
   "@abilityLookRangeOpacity": {
     "description": "Label of the setting for how strongly newly placed abilities draw their range circles, areas and walls. Icons are not affected."
   },
-  "abilityLookRangeOpacityLineups": "Lineups stay at 100%.",
-  "@abilityLookRangeOpacityLineups": {
-    "description": "Note under Range opacity: it does not apply to lineups."
+  "abilityLookRangeOpacityNote": "Smokes, vision-blocking walls and lineups stay at 100%.",
+  "@abilityLookRangeOpacityNote": {
+    "description": "Note under Range opacity: what it does not apply to."
   },
   "abilityLookOpacity": "{percent}% opacity",
   "@abilityLookOpacity": {

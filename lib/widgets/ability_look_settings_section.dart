@@ -147,7 +147,7 @@ class _RangeOpacityRow extends ConsumerWidget {
               Text(l10n.abilityLookRangeOpacity),
               const SizedBox(height: 2),
               Text(
-                l10n.abilityLookRangeOpacityLineups,
+                l10n.abilityLookRangeOpacityNote,
                 style: ShadTheme.of(context).textTheme.small.copyWith(
                       color: Settings.tacticalVioletTheme.mutedForeground,
                       fontSize: 12,
@@ -759,7 +759,7 @@ class _AbilityExceptionRow extends ConsumerWidget {
           ShadSelect<AbilityLookException>(
             key: ValueKey('ability-look-exception-$key-${look.name}'),
             initialValue: look,
-            minWidth: 132,
+            minWidth: 152,
             selectedOptionBuilder: (context, value) =>
                 Text(_exceptionLabel(l10n, value)),
             options: [

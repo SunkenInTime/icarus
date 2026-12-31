@@ -147,6 +147,12 @@ Set<AbilityLookPart> hiddenAbilityLookParts(AppPreferences preferences) => {
         if (AbilityLookPart.values.asNameMap()[name] case final part?) part,
     };
 
+/// The strength [info] starts at when it is no exception. What blocks sight
+/// stays whole, as it does when parts are hidden: a faint smoke has no icon to
+/// find it by.
+int _everyAbilityRangeOpacity(AbilityInfo info, AppPreferences preferences) =>
+    blocksSight(info) ? 100 : preferences.abilityLookRangeOpacityPercent;
+
 /// What [info] starts as when it is first made an exception: unlike the look
 /// every ability gets, so adding it changes something.
 AbilityLookException firstAbilityLookException(
@@ -154,7 +160,7 @@ AbilityLookException firstAbilityLookException(
   AppPreferences preferences,
 ) {
   final parts = defaultableAbilityLookParts(info, isLanding: false);
-  if (preferences.abilityLookRangeOpacityPercent != 100 ||
+  if (_everyAbilityRangeOpacity(info, preferences) != 100 ||
       parts.any(hiddenAbilityLookParts(preferences).contains)) {
     return AbilityLookException.full;
   }
@@ -200,6 +206,6 @@ int? placedAbilityRangeOpacity(
 }) {
   if (isLanding || !hasAbilityRange(info)) return null;
   final percent = abilityLookExceptionFor(preferences, info)?.opacityPercent ??
-      preferences.abilityLookRangeOpacityPercent;
+      _everyAbilityRangeOpacity(info, preferences);
   return percent == 100 ? null : percent;
 }

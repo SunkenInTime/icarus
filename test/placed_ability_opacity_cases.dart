@@ -504,7 +504,7 @@ void main() {
 
     test('differ from the strength every other ability starts at', () {
       final rendezvous = _info(AgentType.chamber, 2);
-      final everyOther = _info(AgentType.omen, 2);
+      final everyOther = _info(AgentType.fade, 2);
       for (final (look, percent) in [
         (AbilityLookException.full, null),
         (AbilityLookException.opacity25, 25),
@@ -520,6 +520,21 @@ void main() {
         expect(placedAbilityRangeOpacity(everyOther, saved, isLanding: true),
             isNull);
       }
+    });
+
+    test('are the only way a smoke starts faint', () {
+      final smoke = _info(AgentType.omen, 2);
+      final saved = preferences(smoke, AbilityLookException.opacity50)
+          .copyWith(abilityLookRangeOpacityPercent: 25);
+      expect(placedAbilityRangeOpacity(smoke, saved, isLanding: false), 50);
+      expect(
+        placedAbilityRangeOpacity(
+          smoke,
+          saved.copyWith(abilityLookExceptions: const {}),
+          isLanding: false,
+        ),
+        isNull,
+      );
     });
 
     test('change something as soon as an ability is added', () {
